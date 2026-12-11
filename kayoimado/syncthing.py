@@ -402,3 +402,13 @@ def completion(client, folder_id, device_id):
 def remove_folder(client, folder_id):
     """フォルダの同期をやめる（PC の中のファイルはそのまま残る）"""
     client.request("DELETE", "/rest/config/folders/" + urllib.request.quote(folder_id))
+
+
+def has_file(client, folder_id, rel, device_id):
+    """相手の機器が、このファイルの最新版を持っているか（v0.6）"""
+    try:
+        info = client.get("/rest/db/file?folder=" + urllib.request.quote(folder_id)
+                          + "&file=" + urllib.request.quote(rel)) or {}
+    except SyncthingError:
+        return False
+    return any(a.get("id") == device_id for a in (info.get("availability") or []))

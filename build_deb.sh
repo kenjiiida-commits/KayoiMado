@@ -74,6 +74,14 @@ Description: Easy file sync between Ubuntu and Android phones
  New in 0.5.1: stop syncing a folder (files stay on the PC and phones)
  and rename folders as shown in KayoiMado.
  .
+ New in 0.6.0: a history of sent files with the time each phone got
+ them, automatic cleanup that keeps only the newest N files per type
+ (for distribution folders), a watched file that is copied into a
+ folder whenever it changes (for example a freshly built APK), monthly
+ photo organizing, opening received files with other Mado-series apps
+ (Nagamemado, PYAMP, IreMado), a free disk space indicator, and a
+ setting to sync only at home or also when away.
+ .
  Includes a demo mode that shows sample data without Syncthing.
 CTRL
 cat > "$B/DEBIAN/postinst" <<'PI'

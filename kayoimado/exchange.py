@@ -16,13 +16,16 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox,
     QGroupBox, QListWidget, QListWidgetItem, QFileDialog, QMessageBox, QFrame,
+    QTabWidget,
 )
 
 from . import syncthing as st
 from .dialogs import tilde
+from . import extras
 
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "kayoimado")
 RECEIVED_FILE = os.path.join(DATA_DIR, "received.json")
+SENT_FILE = os.path.join(DATA_DIR, "sent.json")
 MAX_RECEIVED = 300
 
 
@@ -165,11 +168,12 @@ def unique_path(folder, name):
 
 
 class Copier(QObject):
-    done = Signal(int, str)   # 件数, エラー（空なら成功）
+    done = Signal(int, str, list)   # 件数, エラー（空なら成功）, 入れた名前
 
     def run(self, paths, dest):
         def work():
             count = 0
+            names = []
             try:
                 os.makedirs(dest, exist_ok=True)
                 for src in paths:
@@ -179,10 +183,11 @@ class Copier(QObject):
                         shutil.copytree(src, target)
                     else:
                         shutil.copy2(src, target)
+                    names.append(os.path.basename(target))
                     count += 1
-                self.done.emit(count, "")
+                self.done.emit(count, "", names)
             except OSError as e:
-                self.done.emit(count, str(e))
+                self.done.emit(count, str(e), names)
         threading.Thread(target=work, daemon=True).start()
 
 
@@ -195,6 +200,7 @@ class ExchangeTab(QWidget):
         self.demo = demo
         self.snap = None
         self.store = ReceivedStore()
+        self.sent = ReceivedStore(SENT_FILE)
         self.pending_batch = []
         self.awaiting = []   # 送ったもののうち、相手に届くのを待っているもの（v0.5）
         self.copier = Copier()
@@ -231,9 +237,11 @@ class ExchangeTab(QWidget):
         sl.addWidget(self.send_note)
         lay.addWidget(sbox)
 
-        # 届いたもの
-        rbox = QGroupBox("届いたもの（ダブルクリックで開きます）")
-        rl = QVBoxLayout(rbox)
+        # 届いたもの・送ったもの（v0.6 でタブに）
+        rbox = QTabWidget()
+        rtab = QWidget()
+        rl = QVBoxLayout(rtab)
+        rl.addWidget(QLabel("ダブルクリックで開きます（写真はながめ窓、音楽は PYAMP、DEB はいれ窓が入っていれば、そちらで開きます）"))
         self.list = QListWidget()
         self.list.itemDoubleClicked.connect(self.open_item)
         rl.addWidget(self.list)
@@ -254,9 +262,23 @@ class ExchangeTab(QWidget):
         b4.clicked.connect(self.clear_list)
         rrow.addWidget(b4)
         rl.addLayout(rrow)
+        rbox.addTab(rtab, "📬 届いたもの")
+        stab = QWidget()
+        sl2 = QVBoxLayout(stab)
+        sl2.addWidget(QLabel("送ったものと、相手に届いたかの記録です（✔ が付いたら届いています）"))
+        self.sent_list = QListWidget()
+        sl2.addWidget(self.sent_list)
+        srow = QHBoxLayout()
+        srow.addStretch(1)
+        sc = QPushButton("記録を空にする")
+        sc.clicked.connect(self.clear_sent)
+        srow.addWidget(sc)
+        sl2.addLayout(srow)
+        rbox.addTab(stab, "📤 送ったもの")
         lay.addWidget(rbox, 1)
 
         self.fill_list()
+        self.fill_sent()
 
         self.watcher = Watcher(demo)
         self.watcher.arrived.connect(self.on_arrived)
@@ -268,8 +290,11 @@ class ExchangeTab(QWidget):
 
     # ── 送り先 ──
     def update_snapshot(self, s):
+        first = self.snap is None
         self.snap = s
         self.check_delivered(s)
+        if first:
+            self.fill_sent()
         current = self.target.currentData()
         conn = {d["id"]: d["connected"] for d in s["devices"]}
         self.target.blockSignals(True)
@@ -346,47 +371,57 @@ class ExchangeTab(QWidget):
             return
         self.sending_label = f["label"]
         self.sending_folder = f
+        self.sending_names = [os.path.basename(p.rstrip("/")) for p in paths]
         self.win.statusBar().showMessage(f"{len(paths)} 件を「{f['label']}」に入れています…")
         self.copier.run(paths, dest)
 
-    def copy_done(self, count, err):
+    def copy_done(self, count, err, names=None):
         if err:
             QMessageBox.warning(self, "かよい窓", f"{count} 件まで入れたところで、うまくいきませんでした。\n{err}")
             return
         self.win.statusBar().showMessage(
             f"{count} 件を「{self.sending_label}」に入れました。相手のスマホにつながると届きます。", 8000)
         f = self.sending_folder
-        self.awaiting.append({"fid": f["id"], "label": f["label"], "before": f["global_files"],
-                              "count": count, "devices": set(f["shared_ids"]), "t": time.time()})
+        self.record_sent(f, names or self.sending_names, count)
         self.win.refresh()
 
+    def record_sent(self, f, names, count=None):
+        """送ったものを記録して、届くのを見張る"""
+        count = count or len(names)
+        sid = f"{time.time():.6f}"
+        devs = {d: "" for d in f["shared_ids"]}
+        self.sent.add([{"id": sid, "time": time.strftime("%Y-%m-%d %H:%M"), "folder": f["label"],
+                        "names": names[:20], "count": count, "devices": devs}])
+        self.awaiting.append({"fid": f["id"], "label": f["label"], "names": list(names),
+                              "count": count, "devices": set(f["shared_ids"]), "t": time.time(), "sid": sid})
+        self.fill_sent()
+
     def check_delivered(self, s):
-        """送ったものが相手に届いたら知らせる"""
-        if not self.awaiting:
+        """送ったものが相手に届いたら知らせる（相手がそのファイルを持っているかを直接たずねる）"""
+        if not self.awaiting or self.demo:
             return
         folders = {f["id"]: f for f in s["folders"]}
         names = {d["id"]: d["name"] for d in s["devices"]}
+        try:
+            client = st.connect()
+        except st.SyncthingError:
+            return
         keep = []
         for a in self.awaiting:
             f = folders.get(a["fid"])
             if not f or time.time() - a["t"] > 2 * 86400:
                 continue
-            # PC 側で数え終わるまで（新しいファイルが一覧に入るまで）は判定しない
-            if f["global_files"] < a["before"] + a["count"] or (f["state"] or "") != "idle":
-                keep.append(a)
-                continue
             for did in list(a["devices"]):
-                r = f.get("remote", {}).get(did)
-                if r and r["pct"] >= 100 and not r["need_items"]:
+                if all(st.has_file(client, a["fid"], n, did) for n in a["names"]):
                     a["devices"].discard(did)
                     who = names.get(did, did[:7])
                     notify(f"{who}に届きました ✔", f"「{a['label']}」に入れた {a['count']} 件")
+                    self.mark_sent(a.get("sid"), did)
                     self.win.statusBar().showMessage(f"✔ {who}に届きました（「{a['label']}」の {a['count']} 件）", 10000)
             if a["devices"]:
                 keep.append(a)
         self.awaiting = keep
 
-    # ── 届いたもの ──
     def folder_info(self, fid):
         if self.snap:
             for f in self.snap["folders"]:
@@ -406,6 +441,11 @@ class ExchangeTab(QWidget):
                 continue  # このPCから送るだけのフォルダは、届くものがない
             entries.append({"time": now, "folder": label, "name": it["item"],
                             "path": path, "sender": sender})
+            if f and path and self.win.settings.folder(f["id"]).get("organize"):
+                try:
+                    extras.organize_photo(path)
+                except OSError:
+                    pass
         if not entries:
             return
         self.store.add(entries)
@@ -429,6 +469,35 @@ class ExchangeTab(QWidget):
         self.win.statusBar().showMessage(f"📬 {title}：{names}", 10000)
         self.win.mark_new_arrivals(len(batch))
 
+    def mark_sent(self, sid, did):
+        for e in self.sent.items:
+            if e.get("id") == sid:
+                e["devices"][did] = time.strftime("%H:%M")
+                self.sent.save()
+                self.fill_sent()
+                return
+
+    def fill_sent(self):
+        names = {d["id"]: d["name"] for d in (self.snap or {}).get("devices", [])}
+        self.sent_list.clear()
+        for e in self.sent.items:
+            files = "、".join(e["names"][:3]) + (" ほか" if e["count"] > 3 else "")
+            st_ = []
+            for did, at in e.get("devices", {}).items():
+                who = names.get(did, did[:7])
+                st_.append(f"✔ {who} {at}" if at else f"⏳ {who}")
+            it = QListWidgetItem(f"{e['time']}　「{e['folder']}」へ {e['count']}件（{files}）　" + "　".join(st_))
+            self.sent_list.addItem(it)
+        if not self.sent.items:
+            it = QListWidgetItem("まだ何も送っていません。上の枠にドラッグ＆ドロップすると、ここに記録されます。")
+            it.setFlags(Qt.NoItemFlags)
+            self.sent_list.addItem(it)
+
+    def clear_sent(self):
+        if QMessageBox.question(self, "かよい窓", "送ったものの記録を空にしますか？（ファイルは消えません）") == QMessageBox.Yes:
+            self.sent.clear()
+            self.fill_sent()
+
     def fill_list(self):
         self.list.clear()
         for e in self.store.items:
@@ -451,7 +520,9 @@ class ExchangeTab(QWidget):
     def open_item(self, item):
         p = self._path(item)
         if p and os.path.exists(p):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+            used = extras.open_with_mado(p)
+            if used:
+                self.win.statusBar().showMessage(f"{used}で開きました", 4000)
         elif p:
             self.win.statusBar().showMessage("そのファイルは今はありません", 4000)
 

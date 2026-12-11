@@ -6,7 +6,7 @@ from PySide6.QtGui import QPixmap, QPainter, QColor, QFont
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QRadioButton, QButtonGroup, QCheckBox, QDialogButtonBox,
-    QFileDialog, QGroupBox, QListWidget, QListWidgetItem,
+    QFileDialog, QGroupBox, QListWidget, QListWidgetItem, QSpinBox,
 )
 
 from . import syncthing as st
@@ -98,6 +98,33 @@ class PathPicker(QHBoxLayout):
         return self.edit.text().strip()
 
 
+class PathFilePicker(QHBoxLayout):
+    """ファイルを1つ選ぶ欄（空ならなし）"""
+
+    def __init__(self, path):
+        super().__init__()
+        self.edit = QLineEdit(path)
+        self.edit.setPlaceholderText("（なし）例：~/development/shiho_quest/build/app/outputs/flutter-apk/app-release.apk")
+        self.addWidget(self.edit, 1)
+        b = QPushButton("📄 選ぶ…")
+        b.clicked.connect(self.choose)
+        self.addWidget(b)
+        c = QPushButton("消す")
+        c.clicked.connect(lambda: self.edit.setText(""))
+        self.addWidget(c)
+
+    def choose(self):
+        start = os.path.expanduser("~/development")
+        if not os.path.isdir(start):
+            start = os.path.expanduser("~")
+        f, _ = QFileDialog.getOpenFileName(None, "見張るファイルを選ぶ", start)
+        if f:
+            self.edit.setText(f)
+
+    def value(self):
+        return os.path.expanduser(self.edit.text().strip())
+
+
 def trash_box(checked=True):
     cb = QCheckBox("🗑 ゴミ箱を使う（消したり上書きしたりしたファイルを30日間とっておく）")
     cb.setChecked(checked)
@@ -144,9 +171,11 @@ class AcceptFolderDialog(QDialog):
 class FolderSettingsDialog(QDialog):
     """フォルダの向き・共有相手・ゴミ箱を変える"""
 
-    def __init__(self, parent, folder, devices):
+    def __init__(self, parent, folder, devices, extra=None):
         super().__init__(parent)
+        extra = extra or {}
         self.setWindowTitle(f"「{folder['label']}」の設定")
+        self.setMinimumWidth(640)
         lay = QVBoxLayout(self)
         form = QFormLayout()
         self.name = QLineEdit(folder["label"])
@@ -163,6 +192,32 @@ class FolderSettingsDialog(QDialog):
         lay.addWidget(self.devices)
         self.trash = trash_box(folder["versioning"] != "")
         lay.addWidget(self.trash)
+
+        # v0.6：かよい窓がしてくれる自動のおまかせ
+        auto = QGroupBox("おまかせ（かよい窓が自動でします）")
+        al = QVBoxLayout(auto)
+        krow = QHBoxLayout()
+        krow.addWidget(QLabel("🧹 古いファイルの片付け：種類ごとに新しい順で"))
+        self.keep = QSpinBox()
+        self.keep.setRange(0, 99)
+        self.keep.setSpecialValueText("しない")
+        self.keep.setValue(int(extra.get("keep", 0)))
+        krow.addWidget(self.keep)
+        krow.addWidget(QLabel("件だけ残す"))
+        krow.addStretch(1)
+        al.addLayout(krow)
+        kn = QLabel("配布フォルダ向け。古いものはデスクトップのゴミ箱へ（「送るだけ」ならスマホからも消えます）")
+        kn.setWordWrap(True)
+        kn.setStyleSheet("color: #5f6368;")
+        al.addWidget(kn)
+        self.organize = QCheckBox("🖼 届いた写真を「ピクチャ/かよい窓/2026年12月」のように月ごとにコピーして整理する")
+        self.organize.setChecked(bool(extra.get("organize")))
+        al.addWidget(self.organize)
+        al.addWidget(QLabel("📦 このファイルが新しくなったら、自動でこのフォルダに入れる（そだて窓で作った APK など）："))
+        self.watch = PathFilePicker(extra.get("watch", ""))
+        al.addLayout(self.watch)
+        lay.addWidget(auto)
+
         bb = QDialogButtonBox()
         bb.addButton("保存する", QDialogButtonBox.AcceptRole)
         bb.addButton("やめる", QDialogButtonBox.RejectRole)
@@ -172,6 +227,10 @@ class FolderSettingsDialog(QDialog):
 
     def values(self):
         return self.name.text().strip(), self.direction.value(), self.devices.value(), self.trash.isChecked()
+
+    def extra(self):
+        return {"keep": self.keep.value(), "organize": self.organize.isChecked(),
+                "watch": self.watch.value()}
 
 
 class NewFolderDialog(QDialog):

@@ -24,6 +24,7 @@ from . import dialogs
 from .exchange import ExchangeTab
 from .reception import ReceptionDialog
 from . import safety
+from . import extras
 from .exchange import notify
 
 REFRESH_MS = 3000
@@ -170,6 +171,9 @@ class MainWindow(QMainWindow):
         self.resize(1000, 800)
         self.snap = None
         self.reception = None
+        self.settings = extras.Settings()
+        self.watch_mtimes = {}
+        self.low_disk_told = False
 
         root = QWidget()
         lay = QVBoxLayout(root)
@@ -191,6 +195,10 @@ class MainWindow(QMainWindow):
         self.web_btn.setToolTip("Syncthing 本来の設定画面をブラウザで開きます")
         self.web_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.web_url)))
         top.addWidget(self.web_btn)
+        away = QPushButton("🌍 外出先・電池")
+        away.setToolTip("家の外でも同期するか、スマホの通信量と電池を守る設定の案内")
+        away.clicked.connect(lambda: extras.AwayDialog(self, self.demo).exec())
+        top.addWidget(away)
         refresh = QPushButton("↻ 今すぐ更新")
         refresh.clicked.connect(self.refresh)
         top.addWidget(refresh)
@@ -327,6 +335,14 @@ class MainWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(REFRESH_MS)
         QTimer.singleShot(0, self.refresh)
+
+        # おまかせ（片付け・見張るファイル・空き容量）を30秒ごとに（v0.6）
+        self.disk_label = QLabel()
+        self.statusBar().addPermanentWidget(self.disk_label)
+        self.auto_timer = QTimer(self)
+        self.auto_timer.timeout.connect(self.run_automation)
+        self.auto_timer.start(30 * 1000)
+        QTimer.singleShot(6000, self.run_automation)
 
         # 食い違いを裏で数える（起動の少しあとと、10分ごと）
         self.conflict_scanner = safety.ConflictScanner()
@@ -718,6 +734,46 @@ class MainWindow(QMainWindow):
             if c:
                 self.run(lambda: st.rename_device(c, d["id"], name.strip()), f"「{name.strip()}」に変えました")
 
+    # ───────── v0.6：おまかせ ─────────
+    def run_automation(self):
+        # 空き容量
+        try:
+            free, total = extras.free_space()
+            low = extras.is_low(free, total)
+            self.disk_label.setText(("⚠ " if low else "💽 ") + f"空き {human_bytes(free)}")
+            self.disk_label.setStyleSheet("color: #c5221f; font-weight: bold;" if low else "color: #5f6368;")
+            if low and not self.low_disk_told:
+                self.low_disk_told = True
+                notify("パソコンの空き容量が少なくなっています",
+                       f"残り {human_bytes(free)} です。写真の同期などで足りなくなる前に整理してください")
+            elif not low:
+                self.low_disk_told = False
+        except OSError:
+            pass
+        if not self.snap or self.demo:
+            return
+        for f in self.snap["folders"]:
+            cfg = self.settings.folder(f["id"])
+            if not cfg or f["paused"]:
+                continue
+            # 見張るファイル（APK など）
+            if cfg.get("watch"):
+                try:
+                    m, dest = extras.check_watch(cfg["watch"], f["path"], self.watch_mtimes.get(f["id"]))
+                    self.watch_mtimes[f["id"]] = m
+                    if dest:
+                        name = os.path.basename(dest)
+                        notify("新しい版を配布フォルダに入れました", f"「{f['label']}」に {name}")
+                        self.statusBar().showMessage(f"📦 「{f['label']}」に {name} を入れました", 10000)
+                        self.exchange.record_sent(f, [name])
+                except OSError as e:
+                    self.statusBar().showMessage(f"見張るファイルをコピーできませんでした：{e}", 8000)
+            # 古いファイルの片付け
+            if cfg.get("keep"):
+                n = extras.cleanup_folder(f["path"], int(cfg["keep"]))
+                if n:
+                    self.statusBar().showMessage(f"🧹 「{f['label']}」の古いファイルを {n} 件片付けました（ゴミ箱へ）", 8000)
+
     # ───────── v0.5：外す・一時停止 ─────────
     def update_pause_labels(self):
         if not self.snap:
@@ -823,16 +879,22 @@ class MainWindow(QMainWindow):
         if not f:
             QMessageBox.information(self, "かよい窓", "設定を変えるフォルダを、一覧でクリックして選んでください。")
             return
-        d = dialogs.FolderSettingsDialog(self, f, self.snap["devices"])
+        d = dialogs.FolderSettingsDialog(self, f, self.snap["devices"], self.settings.folder(f["id"]))
         if d.exec() != dialogs.QDialog.Accepted:
             return
         label, ftype, ids, trash = d.values()
         label = label or f["label"]
+        extra = d.extra()
+        if extra["watch"] and not os.path.isfile(extra["watch"]):
+            QMessageBox.information(self, "かよい窓", "見張るファイルがまだありません。できたら自動で入れ始めます。")
+        self.settings.set_folder(f["id"], extra)
+        self.watch_mtimes.pop(f["id"], None)
         c = self.client()
         if c:
             self.run(lambda: st.update_folder(c, f["id"], ftype, ids, trash,
                                               label if label != f["label"] else None),
                      f"「{label}」の設定を保存しました")
+            QTimer.singleShot(1500, self.run_automation)
 
     def on_new_folder(self):
         if not self.snap:
