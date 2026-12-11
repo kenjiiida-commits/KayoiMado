@@ -10,11 +10,12 @@ import time
 from datetime import datetime, timezone
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal, QUrl
-from PySide6.QtGui import QDesktopServices, QFont, QIcon, QColor
+from PySide6.QtGui import QDesktopServices, QFont, QIcon, QColor, QAction
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QGroupBox, QTableWidget, QTableWidgetItem, QHeaderView,
     QLineEdit, QMessageBox, QAbstractItemView, QInputDialog, QTabWidget,
+    QSystemTrayIcon, QMenu,
 )
 
 from . import __version__
@@ -22,6 +23,8 @@ from . import syncthing as st
 from . import dialogs
 from .exchange import ExchangeTab
 from .reception import ReceptionDialog
+from . import safety
+from .exchange import notify
 
 REFRESH_MS = 3000
 
@@ -249,6 +252,7 @@ class MainWindow(QMainWindow):
         devbox = QGroupBox("つないでいる機器")
         dl = QVBoxLayout(devbox)
         self.dev_table = make_table(["機器", "つながり", "最後につながった", "アドレス"])
+        self.dev_table.itemSelectionChanged.connect(self.update_pause_labels)
         dl.addWidget(self.dev_table)
         self.dev_empty = QLabel(DEV_EMPTY)
         self.dev_empty.setWordWrap(True)
@@ -259,6 +263,14 @@ class MainWindow(QMainWindow):
         rn.setToolTip("一覧で選んだ機器の名前を変えます")
         rn.clicked.connect(self.on_rename)
         drow.addWidget(rn)
+        self.dev_pause_btn = QPushButton("⏸ 一時停止")
+        self.dev_pause_btn.setToolTip("選んだ機器との同期を一時的に止めます（もう一度押すと再開）")
+        self.dev_pause_btn.clicked.connect(self.on_pause_device)
+        drow.addWidget(self.dev_pause_btn)
+        rm = QPushButton("🗑 この機器を外す")
+        rm.setToolTip("スマホを買い替えたときなど、登録を消します（ファイルは消えません）")
+        rm.clicked.connect(self.on_remove_device)
+        drow.addWidget(rm)
         drow.addStretch(1)
         dl.addLayout(drow)
         t1.addWidget(devbox, 2)
@@ -269,6 +281,7 @@ class MainWindow(QMainWindow):
         self.f_table = make_table(["フォルダ", "向き", "様子", "共有している相手",
                                    "大きさ", "消したときの備え", "場所"])
         self.f_table.cellDoubleClicked.connect(self.open_folder)
+        self.f_table.itemSelectionChanged.connect(self.update_pause_labels)
         fl.addWidget(self.f_table)
         self.f_empty = QLabel(FOLDER_EMPTY)
         self.f_empty.setWordWrap(True)
@@ -282,6 +295,17 @@ class MainWindow(QMainWindow):
         fs.setToolTip("一覧で選んだフォルダの向き・共有相手・ゴミ箱を変えます")
         fs.clicked.connect(self.on_folder_settings)
         frow.addWidget(fs)
+        self.f_pause_btn = QPushButton("⏸ 一時停止")
+        self.f_pause_btn.setToolTip("選んだフォルダの同期を一時的に止めます（もう一度押すと再開）")
+        self.f_pause_btn.clicked.connect(self.on_pause_folder)
+        frow.addWidget(self.f_pause_btn)
+        rs = QPushButton("🛟 消したファイルを戻す")
+        rs.clicked.connect(self.on_restore)
+        frow.addWidget(rs)
+        self.conflict_btn = QPushButton("⚠ 食い違い")
+        self.conflict_btn.setToolTip("両方で同じファイルを変えたときにできる「食い違い版」を調べて、どちらを残すか選びます")
+        self.conflict_btn.clicked.connect(self.on_conflicts)
+        frow.addWidget(self.conflict_btn)
         frow.addStretch(1)
         fl.addLayout(frow)
         t1.addWidget(fbox, 3)
@@ -299,6 +323,22 @@ class MainWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(REFRESH_MS)
         QTimer.singleShot(0, self.refresh)
+
+        # 食い違いを裏で数える（起動の少しあとと、10分ごと）
+        self.conflict_scanner = safety.ConflictScanner()
+        self.conflict_scanner.counted.connect(self.show_conflict_count)
+        self.conflict_timer = QTimer(self)
+        self.conflict_timer.timeout.connect(self.scan_conflicts)
+        self.conflict_timer.start(10 * 60 * 1000)
+        QTimer.singleShot(8000, self.scan_conflicts)
+
+        # トレイ常駐（v0.5）
+        self.really_quit = False
+        self.notified_pending = set()
+        self.first_pending = True
+        self.tray = None
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.setup_tray()
 
     # ── 動き ──
     def copy(self, text, msg):
@@ -349,6 +389,8 @@ class MainWindow(QMainWindow):
             self.start_btn.setVisible("動いていない" in msg)
         self.web_btn.setEnabled(False)
         self.snap = None
+        if self.tray:
+            self.tray.setToolTip("かよい窓：Syncthing が動いていません")
         self.show_pending([])
         # 動いていないときは一覧を隠して、その理由を書く
         waiting = "Syncthing が動き出すと、ここに表示されます。"
@@ -373,6 +415,8 @@ class MainWindow(QMainWindow):
         self.web_btn.setEnabled(not self.demo)
         ver = f"（{s['version']}）" if s.get("version") else ""
         self.set_status(f"● Syncthing は動いています {ver}", GREEN)
+        self.update_tray(s)
+        QTimer.singleShot(0, self.update_pause_labels)
         if self.id_edit.text() != s["my_id"]:
             self.id_edit.setText(s["my_id"])
 
@@ -442,11 +486,87 @@ class MainWindow(QMainWindow):
             self.tabs.setTabText(1, "🎁 やりとり（送る・届いたもの）")
 
     def closeEvent(self, e):
+        if self.tray is not None and not self.really_quit:
+            # 閉じてもトレイに残って、見張りを続ける
+            e.ignore()
+            self.hide()
+            if not getattr(self, "told_tray", False):
+                self.told_tray = True
+                self.tray.showMessage("かよい窓", "かよい窓は画面の上のアイコンに残って、届いたものを見張っています。"
+                                      "終わるときはアイコンのメニューから「終了」を選んでください。",
+                                      QSystemTrayIcon.Information, 6000)
+            return
         self.exchange.watcher.stop()
         self.timer.stop()
         if self.fetcher is not None:
             self.fetcher.wait(3000)
         super().closeEvent(e)
+
+    # ───────── v0.5：トレイ常駐・自動起動 ─────────
+    def setup_tray(self):
+        icon = QIcon.fromTheme("kayoimado", QIcon(os.path.join(os.path.dirname(__file__), "kayoimado.svg")))
+        self.tray = QSystemTrayIcon(icon, self)
+        self.tray.setToolTip("かよい窓")
+        menu = QMenu()
+        a_open = QAction("かよい窓を開く", menu)
+        a_open.triggered.connect(self.show_window)
+        menu.addAction(a_open)
+        a_rc = QAction("🪄 受付モード（かんたん登録）", menu)
+        a_rc.triggered.connect(lambda: (self.show_window(), self.on_reception()))
+        menu.addAction(a_rc)
+        a_ex = QAction("🎁 やりとり", menu)
+        a_ex.triggered.connect(lambda: (self.show_window(), self.tabs.setCurrentIndex(1)))
+        menu.addAction(a_ex)
+        menu.addSeparator()
+        self.a_auto = QAction("ログインしたら自動で起動する", menu)
+        self.a_auto.setCheckable(True)
+        self.a_auto.setChecked(os.path.exists(AUTOSTART_FILE))
+        self.a_auto.toggled.connect(self.set_autostart)
+        menu.addAction(self.a_auto)
+        menu.addSeparator()
+        a_quit = QAction("終了", menu)
+        a_quit.triggered.connect(self.quit_app)
+        menu.addAction(a_quit)
+        self.tray_menu = menu
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(lambda reason: self.show_window()
+                                    if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+        self.tray.show()
+        QApplication.instance().setQuitOnLastWindowClosed(False)
+
+    def show_window(self):
+        self.show()
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+
+    def quit_app(self):
+        self.really_quit = True
+        self.close()
+        QApplication.instance().quit()
+
+    def update_tray(self, s):
+        if not self.tray:
+            return
+        syncing = [f["label"] for f in s["folders"] if (f["state"] or "").startswith("sync")]
+        online = [d["name"] for d in s["devices"] if d["connected"]]
+        text = "かよい窓：" + (f"同期中（{'、'.join(syncing)}）" if syncing else "同期済み")
+        if online:
+            text += "\nつながっている機器：" + "、".join(online)
+        self.tray.setToolTip(text)
+
+    def set_autostart(self, on):
+        try:
+            if on:
+                os.makedirs(os.path.dirname(AUTOSTART_FILE), exist_ok=True)
+                with open(AUTOSTART_FILE, "w", encoding="utf-8") as f:
+                    f.write(autostart_entry())
+                self.statusBar().showMessage("ログインしたら、かよい窓がトレイで自動的に起動します", 6000)
+            elif os.path.exists(AUTOSTART_FILE):
+                os.remove(AUTOSTART_FILE)
+                self.statusBar().showMessage("自動起動をやめました", 6000)
+        except OSError as e:
+            QMessageBox.warning(self, "かよい窓", f"自動起動の設定ができませんでした。\n{e}")
 
     # ───────── v0.2：操作 ─────────
     def client(self):
@@ -474,7 +594,23 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(500, self.refresh)
         return True
 
+    def notify_pending(self, items):
+        """新しく届いた誘いを、デスクトップに知らせる"""
+        for i in items:
+            k = (i["kind"], i.get("device_id"), i.get("folder_id", ""))
+            if k in self.notified_pending:
+                continue
+            self.notified_pending.add(k)
+            if self.reception is not None and i["kind"] == "device":
+                continue  # 受付モード中は自動で受け入れるので知らせない
+            if i["kind"] == "device":
+                notify("新しい機器からの誘い", f"「{i['name']}」がつながりたがっています。かよい窓で受け入れてください")
+            else:
+                notify("フォルダの共有の誘い", f"{i['device_name']} から「{i['label']}」の誘いが届いています")
+
     def show_pending(self, items):
+        if not self.demo:
+            self.notify_pending(items)
         key = tuple(sorted((i["kind"], i.get("device_id"), i.get("folder_id", "")) for i in items))
         if key == self.pending_key:
             return
@@ -578,6 +714,82 @@ class MainWindow(QMainWindow):
             if c:
                 self.run(lambda: st.rename_device(c, d["id"], name.strip()), f"「{name.strip()}」に変えました")
 
+    # ───────── v0.5：外す・一時停止 ─────────
+    def update_pause_labels(self):
+        if not self.snap:
+            return
+        d = self.selected(self.dev_table, self.snap["devices"])
+        self.dev_pause_btn.setText("▶ 再開" if d and d["paused"] else "⏸ 一時停止")
+        f = self.selected(self.f_table, self.snap["folders"])
+        self.f_pause_btn.setText("▶ 再開" if f and f["paused"] else "⏸ 一時停止")
+
+    def on_remove_device(self):
+        if not self.snap:
+            return
+        d = self.selected(self.dev_table, self.snap["devices"])
+        if not d:
+            QMessageBox.information(self, "かよい窓", "外す機器を、一覧でクリックして選んでください。")
+            return
+        if QMessageBox.question(
+                self, "この機器を外す",
+                f"「{d['name']}」の登録を外しますか？\n\n"
+                "・この機器とは、もう同期しなくなります\n"
+                "・PC とスマホにあるファイルは、どちらも消えません\n"
+                "・また使うときは、受付モードで登録し直せます") != QMessageBox.Yes:
+            return
+        c = self.client()
+        if c:
+            self.run(lambda: st.remove_device(c, d["id"]), f"「{d['name']}」を外しました")
+
+    def on_pause_device(self):
+        if not self.snap:
+            return
+        d = self.selected(self.dev_table, self.snap["devices"])
+        if not d:
+            QMessageBox.information(self, "かよい窓", "機器を、一覧でクリックして選んでください。")
+            return
+        c = self.client()
+        if c:
+            pause = not d["paused"]
+            self.run(lambda: st.pause_device(c, d["id"], pause),
+                     f"「{d['name']}」との同期を" + ("一時停止しました" if pause else "再開しました"))
+
+    def on_pause_folder(self):
+        if not self.snap:
+            return
+        f = self.selected(self.f_table, self.snap["folders"])
+        if not f:
+            QMessageBox.information(self, "かよい窓", "フォルダを、一覧でクリックして選んでください。")
+            return
+        c = self.client()
+        if c:
+            pause = not f["paused"]
+            self.run(lambda: st.pause_folder(c, f["id"], pause),
+                     f"「{f['label']}」の同期を" + ("一時停止しました" if pause else "再開しました"))
+
+    # ───────── v0.5：安心機能 ─────────
+    def on_restore(self):
+        if not self.snap:
+            return
+        safety.RestoreDialog(self, self.snap["folders"], self.f_table.currentRow()).exec()
+
+    def on_conflicts(self):
+        if not self.snap:
+            return
+        safety.ConflictDialog(self, self.snap["folders"]).exec()
+        self.scan_conflicts()
+
+    def scan_conflicts(self):
+        if self.snap and not self.demo:
+            self.conflict_scanner.scan([f["path"] for f in self.snap["folders"]])
+
+    def show_conflict_count(self, n):
+        self.conflict_btn.setText(f"⚠ 食い違い（{n}件）" if n else "⚠ 食い違い")
+        self.conflict_btn.setStyleSheet("color: #c5221f; font-weight: bold;" if n else "")
+        if n and n != getattr(self, "last_conflicts", 0):
+            notify("食い違いが見つかりました", f"{n}件のファイルで、どちらを残すか選んでください")
+        self.last_conflicts = n
+
     def on_folder_settings(self):
         if not self.snap:
             return
@@ -612,13 +824,32 @@ class MainWindow(QMainWindow):
             self.run(lambda: st.add_folder(c, st.new_folder_id(), label, path, ftype, ids, trash), msg)
 
 
+AUTOSTART_FILE = os.path.join(os.path.expanduser("~"), ".config", "autostart", "kayoimado.desktop")
+
+
+def autostart_entry():
+    """ログイン時に起動するための .desktop の中身"""
+    import shutil
+    if shutil.which("kayoimado"):
+        cmd = "kayoimado --tray"
+    else:  # ソースから動かしている場合
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cmd = f'env PYTHONPATH="{here}" python3 -m kayoimado --tray'
+    return ("[Desktop Entry]\nType=Application\nName=KayoiMado\nName[ja]=かよい窓\n"
+            f"Exec={cmd}\nIcon=kayoimado\nTerminal=false\n"
+            "X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=10\n")
+
+
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("かよい窓")
+    app.setApplicationName("kayoimado")
+    app.setApplicationDisplayName("かよい窓")
     app.setDesktopFileName("kayoimado")
     icon = os.path.join(os.path.dirname(__file__), "kayoimado.svg")
-    if os.path.exists(icon):
-        app.setWindowIcon(QIcon(icon))
+    app.setWindowIcon(QIcon.fromTheme("kayoimado", QIcon(icon)))
     w = MainWindow(demo="--demo" in sys.argv)
-    w.show()
+    if "--tray" in sys.argv and w.tray is not None:
+        pass  # トレイだけで静かに起動
+    else:
+        w.show()
     return app.exec()

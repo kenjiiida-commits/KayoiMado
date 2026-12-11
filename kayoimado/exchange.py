@@ -196,6 +196,7 @@ class ExchangeTab(QWidget):
         self.snap = None
         self.store = ReceivedStore()
         self.pending_batch = []
+        self.awaiting = []   # 送ったもののうち、相手に届くのを待っているもの（v0.5）
         self.copier = Copier()
         self.copier.done.connect(self.copy_done)
 
@@ -268,6 +269,7 @@ class ExchangeTab(QWidget):
     # ── 送り先 ──
     def update_snapshot(self, s):
         self.snap = s
+        self.check_delivered(s)
         current = self.target.currentData()
         conn = {d["id"]: d["connected"] for d in s["devices"]}
         self.target.blockSignals(True)
@@ -286,14 +288,22 @@ class ExchangeTab(QWidget):
         self.target.setCurrentIndex(idx)
         self.target.blockSignals(False)
         f = self.current_folder()
+        names = {d["id"]: d["name"] for d in s["devices"]}
         if f:
-            online = [conn.get(i) for i in f["shared_ids"]]
-            if all(online):
-                self.target_state.setText("🟢 相手はつながっています")
-            elif any(online):
-                self.target_state.setText("🟡 一部の相手がつながっていません")
-            else:
-                self.target_state.setText("⚪ 相手はいまつながっていません（つながったら届きます）")
+            parts = []
+            for did in f["shared_ids"]:
+                r = f.get("remote", {}).get(did)
+                who = names.get(did, did[:7])
+                if r and r["pct"] >= 100 and not r["need_items"]:
+                    parts.append(f"✔ {who}：届いています")
+                elif not conn.get(did):
+                    left = f"（残り{r['need_items']}件）" if r and r["need_items"] else ""
+                    parts.append(f"⚪ {who}：つながったら届けます{left}")
+                else:
+                    pct = f"{r['pct']:.0f}%" if r else ""
+                    left = f"・残り{r['need_items']}件" if r and r["need_items"] else ""
+                    parts.append(f"⏳ {who}：届けています {pct}{left}")
+            self.target_state.setText("　".join(parts))
             self.send_note.setText(
                 f"送り先の場所：{tilde(f['path'])}　— 相手のスマホでは Syncthing-Fork の同じフォルダに届きます。")
         else:
@@ -335,6 +345,7 @@ class ExchangeTab(QWidget):
             QMessageBox.information(self, "かよい窓", "そのファイルは、もう送り先のフォルダに入っています。")
             return
         self.sending_label = f["label"]
+        self.sending_folder = f
         self.win.statusBar().showMessage(f"{len(paths)} 件を「{f['label']}」に入れています…")
         self.copier.run(paths, dest)
 
@@ -344,7 +355,36 @@ class ExchangeTab(QWidget):
             return
         self.win.statusBar().showMessage(
             f"{count} 件を「{self.sending_label}」に入れました。相手のスマホにつながると届きます。", 8000)
+        f = self.sending_folder
+        self.awaiting.append({"fid": f["id"], "label": f["label"], "before": f["global_files"],
+                              "count": count, "devices": set(f["shared_ids"]), "t": time.time()})
         self.win.refresh()
+
+    def check_delivered(self, s):
+        """送ったものが相手に届いたら知らせる"""
+        if not self.awaiting:
+            return
+        folders = {f["id"]: f for f in s["folders"]}
+        names = {d["id"]: d["name"] for d in s["devices"]}
+        keep = []
+        for a in self.awaiting:
+            f = folders.get(a["fid"])
+            if not f or time.time() - a["t"] > 2 * 86400:
+                continue
+            # PC 側で数え終わるまで（新しいファイルが一覧に入るまで）は判定しない
+            if f["global_files"] < a["before"] + a["count"] or (f["state"] or "") != "idle":
+                keep.append(a)
+                continue
+            for did in list(a["devices"]):
+                r = f.get("remote", {}).get(did)
+                if r and r["pct"] >= 100 and not r["need_items"]:
+                    a["devices"].discard(did)
+                    who = names.get(did, did[:7])
+                    notify(f"{who}に届きました ✔", f"「{a['label']}」に入れた {a['count']} 件")
+                    self.win.statusBar().showMessage(f"✔ {who}に届きました（「{a['label']}」の {a['count']} 件）", 10000)
+            if a["devices"]:
+                keep.append(a)
+        self.awaiting = keep
 
     # ── 届いたもの ──
     def folder_info(self, fid):

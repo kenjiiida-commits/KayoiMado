@@ -168,7 +168,14 @@ def snapshot(client):
             "shared": shared,
             "shared_ids": shared_ids,
             "versioning": (f.get("versioning") or {}).get("type", ""),
+            "remote": {},
         })
+        # 相手ごとの届け具合（v0.5）
+        for did in shared_ids:
+            try:
+                folder_rows[-1]["remote"][did] = completion(client, fid, did)
+            except SyncthingError:
+                pass
 
     return {
         "my_id": my_id,
@@ -325,7 +332,9 @@ def demo_snapshot():
             {"id": "ani", "label": "兄とのおくりもの", "path": "~/かよい窓/兄とのおくりもの",
              "type": "sendreceive", "paused": False, "state": "idle", "error": "",
              "global_bytes": 35_000_000, "need_bytes": 0, "need_files": 0, "global_files": 6,
-             "shared": ["兄のスマホ"], "shared_ids": ["PHONE02"], "versioning": "trashcan"},
+             "shared": ["兄のスマホ"], "shared_ids": ["PHONE02"], "versioning": "trashcan",
+             "remote": {"PHONE02": {"pct": 60.0 if phase < 12 else 100.0,
+                                    "need_items": 2 if phase < 12 else 0, "need_bytes": 1_200_000}}},
         ],
         "pending": [
             {"kind": "folder", "folder_id": "camera-demo", "label": "Camera",
@@ -363,3 +372,26 @@ def long_client(timeout=30):
         raise SyncthingError("Syncthing の設定ファイルが見つかりません。")
     key, url = read_config(path)
     return Client(key, url, timeout=timeout)
+
+
+# ───────── v0.5：機器を外す・一時停止・届け具合 ─────────
+
+def remove_device(client, device_id):
+    client.request("DELETE", "/rest/config/devices/" + urllib.request.quote(device_id))
+
+
+def pause_device(client, device_id, pause=True):
+    what = "pause" if pause else "resume"
+    client.request("POST", f"/rest/system/{what}?device=" + urllib.request.quote(device_id))
+
+
+def pause_folder(client, folder_id, pause=True):
+    client.request("PATCH", "/rest/config/folders/" + urllib.request.quote(folder_id), {"paused": pause})
+
+
+def completion(client, folder_id, device_id):
+    """相手の機器に、このフォルダがどこまで届いているか"""
+    c = client.get("/rest/db/completion?folder=" + urllib.request.quote(folder_id)
+                   + "&device=" + urllib.request.quote(device_id)) or {}
+    return {"pct": c.get("completion", 0.0), "need_items": c.get("needItems", 0),
+            "need_bytes": c.get("needBytes", 0)}

@@ -61,6 +61,16 @@ Description: Easy file sync between Ubuntu and Android phones
  the home network during reception are accepted automatically, and the
  chosen folders are shared with the new phone right away.
  .
+ New in 0.5.0: safety and comfort. See whether files you sent have
+ actually reached each phone, with a notification when they arrive.
+ Restore files from Syncthing's trash can (.stversions) with one click,
+ find sync conflicts and choose which version to keep (the other goes
+ to the desktop trash), pause and resume devices or folders, and remove
+ a device when you replace a phone. KayoiMado now stays in the system
+ tray when its window is closed, notifies you of new invitations, and
+ can start automatically when you log in. Adds a folder template for
+ distributing an Android app and its data files to several phones.
+ .
  Includes a demo mode that shows sample data without Syncthing.
 CTRL
 cat > "$B/DEBIAN/postinst" <<'PI'

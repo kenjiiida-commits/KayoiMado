@@ -29,6 +29,10 @@ TEMPLATES = [
      "PC で作ったアプリ（DEB・APK）をスマホに届けます。"),
     ("🎁 兄とのおくりもの", "兄とのおくりもの", None, "sendreceive",
      "ここに置いたファイルが、お兄さんのスマホにも届きます。"),
+    ("📚 司法書士クエスト配布", "司法書士クエスト", None, "sendonly",
+     "新しい APK や週刊司法書士ニュースのデータをここに置くと、登録したスマホ全部に届きます。"
+     "スマホでは Syncthing-Fork で「内部ストレージ/司法書士クエスト」などに保存すると、アプリから読み込みやすくなります。",
+     True),
     ("📁 自由に作る", "", None, "sendreceive", "名前と場所を自分で決めます。"),
 ]
 
@@ -174,7 +178,7 @@ class NewFolderDialog(QDialog):
         self.list = QListWidget()
         for t in TEMPLATES:
             QListWidgetItem(t[0], self.list)
-        self.list.setMaximumHeight(170)
+        self.list.setMaximumHeight(190)
         lay.addWidget(self.list)
         self.desc = QLabel()
         self.desc.setWordWrap(True)
@@ -206,7 +210,10 @@ class NewFolderDialog(QDialog):
         self.list.setCurrentRow(0)
 
     def pick(self, row):
-        _, label, path, ftype, desc = TEMPLATES[row]
+        _, label, path, ftype, desc, *rest = TEMPLATES[row]
+        everyone = bool(rest and rest[0])
+        for cb in self.devices.boxes.values():
+            cb.setChecked(everyone)
         self.name.setText(label)
         self.path.edit.setText(path or (tilde(st.default_folder_path(label)) if label else ""))
         self.direction.set(ftype)
