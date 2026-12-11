@@ -1,0 +1,278 @@
+"""かよい窓 v0.2 の小さな画面（ダイアログ）たち"""
+import os
+
+from PySide6.QtCore import Qt, QRectF
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
+    QPushButton, QRadioButton, QButtonGroup, QCheckBox, QDialogButtonBox,
+    QFileDialog, QGroupBox, QListWidget, QListWidgetItem,
+)
+
+from . import syncthing as st
+
+DIRECTIONS = [
+    ("sendreceive", "⇄ 両方向", "どちらで変えても、両方を同じにそろえます（勉強資料など）"),
+    ("receiveonly", "← このPCは受け取るだけ", "スマホから届いたものをPCに集めます（スマホの写真など）"),
+    ("sendonly", "→ このPCから送るだけ", "PCのものをスマホに配ります（音楽、DEB・APKなど）"),
+]
+
+# フォルダのひな形（名前, 置き場所, 向き, 説明）
+TEMPLATES = [
+    ("📷 スマホの写真", "スマホの写真", None, "receiveonly",
+     "スマホで撮った写真を PC に集めます。スマホ側では「カメラ」フォルダを共有してください。"),
+    ("📚 勉強資料", "勉強資料", None, "sendreceive",
+     "PDF やメモを PC とスマホの両方で使います。"),
+    ("🎵 音楽（PYAMP）", "音楽", "~/Music", "sendonly",
+     "PC の音楽をスマホに配ります。"),
+    ("📦 DEB・APK", "DEB・APK", None, "sendonly",
+     "PC で作ったアプリ（DEB・APK）をスマホに届けます。"),
+    ("🎁 兄とのおくりもの", "兄とのおくりもの", None, "sendreceive",
+     "ここに置いたファイルが、お兄さんのスマホにも届きます。"),
+    ("📁 自由に作る", "", None, "sendreceive", "名前と場所を自分で決めます。"),
+]
+
+
+class DirectionPicker(QGroupBox):
+    def __init__(self, current="sendreceive"):
+        super().__init__("同期の向き")
+        lay = QVBoxLayout(self)
+        self.group = QButtonGroup(self)
+        self.buttons = {}
+        for key, title, desc in DIRECTIONS:
+            b = QRadioButton(f"{title}　—　{desc}")
+            self.group.addButton(b)
+            self.buttons[key] = b
+            lay.addWidget(b)
+        self.set(current)
+
+    def set(self, key):
+        (self.buttons.get(key) or self.buttons["sendreceive"]).setChecked(True)
+
+    def value(self):
+        for key, b in self.buttons.items():
+            if b.isChecked():
+                return key
+        return "sendreceive"
+
+
+class DevicePicker(QGroupBox):
+    def __init__(self, devices, checked_ids=()):
+        super().__init__("共有する相手")
+        lay = QVBoxLayout(self)
+        self.boxes = {}
+        if not devices:
+            lay.addWidget(QLabel("まだ機器が登録されていません。"))
+        for d in devices:
+            cb = QCheckBox(d["name"])
+            cb.setChecked(d["id"] in checked_ids)
+            self.boxes[d["id"]] = cb
+            lay.addWidget(cb)
+
+    def value(self):
+        return [i for i, cb in self.boxes.items() if cb.isChecked()]
+
+
+class PathPicker(QHBoxLayout):
+    def __init__(self, path):
+        super().__init__()
+        self.edit = QLineEdit(path)
+        self.addWidget(self.edit, 1)
+        b = QPushButton("📂 選ぶ…")
+        b.clicked.connect(self.choose)
+        self.addWidget(b)
+
+    def choose(self):
+        start = os.path.expanduser(self.edit.text()) or os.path.expanduser("~")
+        while start and not os.path.isdir(start):
+            start = os.path.dirname(start)
+        d = QFileDialog.getExistingDirectory(None, "置き場所を選ぶ", start)
+        if d:
+            self.edit.setText(d)
+
+    def value(self):
+        return self.edit.text().strip()
+
+
+def trash_box(checked=True):
+    cb = QCheckBox("🗑 ゴミ箱を使う（消したり上書きしたりしたファイルを30日間とっておく）")
+    cb.setChecked(checked)
+    return cb
+
+
+def tilde(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path.startswith(home) else path
+
+
+class AcceptFolderDialog(QDialog):
+    """スマホから届いたフォルダの誘いを受け入れる"""
+
+    def __init__(self, parent, label, device_name):
+        super().__init__(parent)
+        self.setWindowTitle("フォルダの誘いを受け入れる")
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(f"<b>{device_name}</b> から「<b>{label}</b>」フォルダの共有の誘いが届いています。"
+                             "<br>PC のどこに置くかと、同期の向きを決めてください。"))
+        form = QFormLayout()
+        self.name = QLineEdit(label)
+        form.addRow("名前", self.name)
+        self.path = PathPicker(tilde(st.default_folder_path(label)))
+        self.name.textEdited.connect(lambda t: self.path.edit.setText(tilde(st.default_folder_path(t))))
+        form.addRow("PC での置き場所", self.path)
+        lay.addLayout(form)
+        guess = "receiveonly" if any(w in label.lower() for w in ("camera", "dcim", "カメラ", "写真")) else "sendreceive"
+        self.direction = DirectionPicker(guess)
+        lay.addWidget(self.direction)
+        self.trash = trash_box()
+        lay.addWidget(self.trash)
+        bb = QDialogButtonBox()
+        bb.addButton("受け入れる", QDialogButtonBox.AcceptRole)
+        bb.addButton("やめる", QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def values(self):
+        return self.name.text().strip(), self.path.value(), self.direction.value(), self.trash.isChecked()
+
+
+class FolderSettingsDialog(QDialog):
+    """フォルダの向き・共有相手・ゴミ箱を変える"""
+
+    def __init__(self, parent, folder, devices):
+        super().__init__(parent)
+        self.setWindowTitle(f"「{folder['label']}」の設定")
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(f"場所：{tilde(folder['path'])}"))
+        self.direction = DirectionPicker(folder["type"])
+        lay.addWidget(self.direction)
+        self.devices = DevicePicker(devices, folder.get("shared_ids", []))
+        lay.addWidget(self.devices)
+        self.trash = trash_box(folder["versioning"] != "")
+        lay.addWidget(self.trash)
+        bb = QDialogButtonBox()
+        bb.addButton("保存する", QDialogButtonBox.AcceptRole)
+        bb.addButton("やめる", QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def values(self):
+        return self.direction.value(), self.devices.value(), self.trash.isChecked()
+
+
+class NewFolderDialog(QDialog):
+    """ひな形から新しい同期フォルダを作る"""
+
+    def __init__(self, parent, devices):
+        super().__init__(parent)
+        self.setWindowTitle("同期するフォルダを作る")
+        self.resize(640, 0)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("何を同期しますか？"))
+        self.list = QListWidget()
+        for t in TEMPLATES:
+            QListWidgetItem(t[0], self.list)
+        self.list.setMaximumHeight(170)
+        lay.addWidget(self.list)
+        self.desc = QLabel()
+        self.desc.setWordWrap(True)
+        self.desc.setStyleSheet("color: #5f6368;")
+        lay.addWidget(self.desc)
+        form = QFormLayout()
+        self.name = QLineEdit()
+        form.addRow("名前", self.name)
+        self.path = PathPicker("")
+        form.addRow("PC での置き場所", self.path)
+        lay.addLayout(form)
+        self.name.textEdited.connect(lambda t: self.path.edit.setText(tilde(st.default_folder_path(t))))
+        self.direction = DirectionPicker()
+        lay.addWidget(self.direction)
+        self.devices = DevicePicker(devices)
+        lay.addWidget(self.devices)
+        self.trash = trash_box()
+        lay.addWidget(self.trash)
+        note = QLabel("作ると、選んだスマホの Syncthing-Fork に誘いが届きます。スマホでアプリを開いて受け入れてください。")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        bb = QDialogButtonBox()
+        bb.addButton("作る", QDialogButtonBox.AcceptRole)
+        bb.addButton("やめる", QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.list.currentRowChanged.connect(self.pick)
+        self.list.setCurrentRow(0)
+
+    def pick(self, row):
+        _, label, path, ftype, desc = TEMPLATES[row]
+        self.name.setText(label)
+        self.path.edit.setText(path or (tilde(st.default_folder_path(label)) if label else ""))
+        self.direction.set(ftype)
+        self.desc.setText(desc)
+
+    def values(self):
+        return (self.name.text().strip(), self.path.value(), self.direction.value(),
+                self.devices.value(), self.trash.isChecked())
+
+
+def qr_pixmap(text, scale=8):
+    """QR コードを絵にする（python3-qrcode が無ければ None）"""
+    try:
+        import qrcode
+    except ImportError:
+        return None
+    qr = qrcode.QRCode(border=3, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(text)
+    qr.make(fit=True)
+    m = qr.get_matrix()
+    n = len(m)
+    pm = QPixmap(n * scale, n * scale)
+    pm.fill(Qt.white)
+    p = QPainter(pm)
+    p.setPen(Qt.NoPen)
+    p.setBrush(Qt.black)
+    for y, row in enumerate(m):
+        for x, v in enumerate(row):
+            if v:
+                p.drawRect(QRectF(x * scale, y * scale, scale, scale))
+    p.end()
+    return pm
+
+
+class QrDialog(QDialog):
+    """このパソコンの ID を QR コードで見せる（スマホで読み取って登録する）"""
+
+    def __init__(self, parent, my_id):
+        super().__init__(parent)
+        self.setWindowTitle("スマホにこのパソコンを登録する")
+        lay = QVBoxLayout(self)
+        steps = QLabel(
+            "<b>スマホでの手順</b><ol>"
+            "<li>Syncthing-Fork を開き、「デバイス」の画面にする</li>"
+            "<li>「＋」（デバイスを追加）を押す</li>"
+            "<li>デバイス ID の欄の横にある QR コードのマークを押す</li>"
+            "<li>この画面の QR コードを読み取って、保存（✓）を押す</li>"
+            "</ol>そのあと、かよい窓に「機器の登録の誘い」が出たら［受け入れる］を押してください。")
+        steps.setWordWrap(True)
+        lay.addWidget(steps)
+        pm = qr_pixmap(my_id)
+        pic = QLabel()
+        pic.setAlignment(Qt.AlignCenter)
+        if pm:
+            pic.setPixmap(pm)
+        else:
+            pic.setText("QR コードを出すには、端末で\nsudo apt install python3-qrcode\nを実行してください。")
+        lay.addWidget(pic)
+        idl = QLabel(my_id)
+        idl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        idl.setAlignment(Qt.AlignCenter)
+        f = QFont("monospace")
+        f.setStyleHint(QFont.Monospace)
+        idl.setFont(f)
+        lay.addWidget(idl)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.button(QDialogButtonBox.Close).setText("閉じる")
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)

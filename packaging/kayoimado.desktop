@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=KayoiMado
+Name[ja]=かよい窓
+Comment=Sync files between your PC and Android phones
+Comment[ja]=パソコンとスマホのファイルを行き来させる
+Exec=kayoimado
+Icon=kayoimado
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=sync;syncthing;android;phone;share;同期;スマホ;共有;
+Actions=demo;
+
+[Desktop Action demo]
+Name=Demo mode
+Name[ja]=お試しモード
+Exec=kayoimado --demo

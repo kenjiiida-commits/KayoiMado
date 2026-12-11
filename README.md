@@ -1,0 +1,82 @@
+# かよい窓（KayoiMado）
+
+Ubuntu のパソコンと Android スマホのあいだで、ファイルをかんたんに行き来させる「窓シリーズ」のソフトです。
+同期のしくみには実績のある [Syncthing](https://syncthing.net/) を使い、その上に日本語のわかりやすい画面をかぶせています。
+
+「Samba の設定でつまずいた」「スマホとパソコンのファイルのやりとりが面倒」という人のために作りました。
+
+**English:** KayoiMado is a friendly Japanese front end for Syncthing that makes file sync between Ubuntu and Android phones easy — including a "reception mode" where a phone just scans a QR code to get step-by-step instructions and is accepted automatically. Ports to Windows / macOS and new ideas are very welcome — feel free to fork it!
+
+![かよい窓のメイン画面](docs/screenshot-1-main.png)
+
+## できること（v0.4）
+
+- **ようす**：Syncthing が動いているか、スマホがつながっているか、フォルダの同期の進み具合を日本語で表示（止まっていればボタン1つで起動）
+- **🪄 受付モード（かんたん登録）**：スマホで QR コードを読むと日本語の手順ページが開き、届いた登録は自動で受け入れ、フォルダの共有まで済ませます
+- **届いている誘い**：スマホからの「機器の登録」「フォルダの共有」の誘いを日本語で知らせ、ボタン1つで受け入れ（置き場所・向き・ゴミ箱も選べます）
+- **やりとり**：ファイルをドラッグ＆ドロップで家族のスマホへ送る、届いたらデスクトップに通知、届いたものの一覧（受け取り箱）
+- **フォルダ**：ひな形から作る（スマホの写真・勉強資料・音楽・DEB/APK・兄とのおくりもの）、向き・共有する相手・ゴミ箱を変える
+- 機器の名前を変える、このパソコンの ID を QR コードで表示
+- お試しモード（`kayoimado --demo`）：Syncthing がなくても、作り物のデータで画面を見られます
+
+| 受付モード（PC） | 手順ページ（スマホ） |
+|---|---|
+| ![受付モード](docs/screenshot-3-reception.png) | ![スマホの手順ページ](docs/screenshot-5-phone.png) |
+
+| やりとり | 誘いの受け入れ |
+|---|---|
+| ![やりとり](docs/screenshot-2-exchange.png) | ![誘いの受け入れ](docs/screenshot-4-accept.png) |
+
+## インストール
+
+[Releases](https://github.com/kenjiiida-commits/KayoiMado/releases) から `kayoimado_0.4.0_all.deb` をダウンロードして、端末で次を実行します（いれ窓でダブルクリックしても入れられます）。
+
+```sh
+sudo apt install ./kayoimado_0.4.0_all.deb
+```
+
+Syncthing などの必要なものも一緒に入ります。入れたら、アプリの一覧から「かよい窓」を開いてください。
+
+ソースから動かす場合：
+
+```sh
+sudo apt install syncthing python3-pyside6.qtwidgets python3-qrcode libnotify-bin
+git clone https://github.com/kenjiiida-commits/KayoiMado.git
+cd KayoiMado
+python3 -m kayoimado
+```
+
+スマホには F-Droid から **Syncthing-Fork** を入れます（受付モードの手順ページにも入手先のボタンがあります）。
+
+## スマホをつなぐ手順（おすすめ：受付モード）
+
+1. かよい窓で「🪄 受付モード（かんたん登録）」を押し、登録する名前（例：兄のスマホ）と共有するフォルダを選ぶ
+2. スマホを同じ Wi-Fi につなぎ、カメラで QR コードを読む → 手順のページが開く
+3. ページの案内どおりに Syncthing-Fork を入れ、PC の ID をコピーして登録する
+4. かよい窓が自動で受け入れ、フォルダの共有の誘いがスマホに届くので、Syncthing-Fork で受け入れる
+
+案内ページは家の Wi-Fi の中からしか見えず、10分で閉じます。家の外からの誘いは自動では受け入れません。
+
+## これからの予定
+
+| 版 | 内容 |
+|---|---|
+| v0.1 ✅ | Syncthing の様子を日本語で表示 |
+| v0.2 ✅ | QR コードで登録、届いた誘いの受け入れ、フォルダをひな形から作成、同期の向き・ゴミ箱の設定 |
+| v0.3 ✅ | 兄（家族）とのやりとり：ドラッグで送る、届いたら通知、受け取り箱 |
+| v0.4 ✅ | 受付モード（QR で手順ページ＋自動受け入れ） |
+| v0.5 | 安心機能：ゴミ箱から戻す、食い違いのお知らせ、一時停止 |
+| v0.6 | トレイ常駐、ログイン時の自動起動 |
+| v0.7 | 窓シリーズと連携：写真はながめ窓、音楽は PYAMP、APK はそだて窓から |
+
+## やってみたいけど手が回らないこと（手伝ってくれる人を歓迎します）
+
+- Windows 版・Mac 版（PySide6 なので移植しやすいはずです。Syncthing まわりは `kayoimado/syncthing.py` にまとめてあります）
+- 英語の画面
+- スマホ側のかんたん設定アプリ（Syncthing-Fork の前に立つアプリ）
+
+改造・提案は大歓迎です。フォークして自由に作り変えてください。アイデアは Discussions へどうぞ。
+
+## ライセンス
+
+MIT License — 作者：飯田顕治（Kenji Iida）
