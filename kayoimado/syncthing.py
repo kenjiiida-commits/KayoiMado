@@ -271,8 +271,10 @@ def new_folder_id():
     return "-".join("".join(random.choice(chars) for _ in range(5)) for _ in range(2))
 
 
-def update_folder(client, folder_id, ftype=None, device_ids=None, trash=None):
+def update_folder(client, folder_id, ftype=None, device_ids=None, trash=None, label=None):
     body = {}
+    if label:
+        body["label"] = label
     if ftype is not None:
         body["type"] = ftype
     if device_ids is not None:
@@ -395,3 +397,8 @@ def completion(client, folder_id, device_id):
                    + "&device=" + urllib.request.quote(device_id)) or {}
     return {"pct": c.get("completion", 0.0), "need_items": c.get("needItems", 0),
             "need_bytes": c.get("needBytes", 0)}
+
+
+def remove_folder(client, folder_id):
+    """フォルダの同期をやめる（PC の中のファイルはそのまま残る）"""
+    client.request("DELETE", "/rest/config/folders/" + urllib.request.quote(folder_id))

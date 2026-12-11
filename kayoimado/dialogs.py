@@ -148,7 +148,15 @@ class FolderSettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"「{folder['label']}」の設定")
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(f"場所：{tilde(folder['path'])}"))
+        form = QFormLayout()
+        self.name = QLineEdit(folder["label"])
+        form.addRow("名前", self.name)
+        form.addRow("場所", QLabel(tilde(folder["path"])))
+        lay.addLayout(form)
+        note = QLabel("名前を変えても、PC のフォルダの場所やスマホ側の名前は変わりません（かよい窓での呼び名です）。")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #5f6368;")
+        lay.addWidget(note)
         self.direction = DirectionPicker(folder["type"])
         lay.addWidget(self.direction)
         self.devices = DevicePicker(devices, folder.get("shared_ids", []))
@@ -163,7 +171,7 @@ class FolderSettingsDialog(QDialog):
         lay.addWidget(bb)
 
     def values(self):
-        return self.direction.value(), self.devices.value(), self.trash.isChecked()
+        return self.name.text().strip(), self.direction.value(), self.devices.value(), self.trash.isChecked()
 
 
 class NewFolderDialog(QDialog):

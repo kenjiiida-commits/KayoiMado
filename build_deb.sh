@@ -71,6 +71,9 @@ Description: Easy file sync between Ubuntu and Android phones
  can start automatically when you log in. Adds a folder template for
  distributing an Android app and its data files to several phones.
  .
+ New in 0.5.1: stop syncing a folder (files stay on the PC and phones)
+ and rename folders as shown in KayoiMado.
+ .
  Includes a demo mode that shows sample data without Syncthing.
 CTRL
 cat > "$B/DEBIAN/postinst" <<'PI'

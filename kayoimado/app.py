@@ -299,6 +299,10 @@ class MainWindow(QMainWindow):
         self.f_pause_btn.setToolTip("選んだフォルダの同期を一時的に止めます（もう一度押すと再開）")
         self.f_pause_btn.clicked.connect(self.on_pause_folder)
         frow.addWidget(self.f_pause_btn)
+        rmf = QPushButton("🗑 同期をやめる")
+        rmf.setToolTip("選んだフォルダの同期をやめます（PC の中のファイルは消えません）")
+        rmf.clicked.connect(self.on_remove_folder)
+        frow.addWidget(rmf)
         rs = QPushButton("🛟 消したファイルを戻す")
         rs.clicked.connect(self.on_restore)
         frow.addWidget(rs)
@@ -754,6 +758,28 @@ class MainWindow(QMainWindow):
             self.run(lambda: st.pause_device(c, d["id"], pause),
                      f"「{d['name']}」との同期を" + ("一時停止しました" if pause else "再開しました"))
 
+    def on_remove_folder(self):
+        if not self.snap:
+            return
+        f = self.selected(self.f_table, self.snap["folders"])
+        if not f:
+            QMessageBox.information(self, "かよい窓", "同期をやめるフォルダを、一覧でクリックして選んでください。")
+            return
+        who = "、".join(f["shared"]) or "（共有している相手なし）"
+        if QMessageBox.question(
+                self, "このフォルダの同期をやめる",
+                f"「{f['label']}」の同期をやめますか？\n\n"
+                f"場所：{dialogs.tilde(f['path'])}\n共有している相手：{who}\n\n"
+                "・PC の中のファイルは消えません（フォルダはそのまま残ります）\n"
+                "・スマホの中のファイルも消えません\n"
+                "・スマホの Syncthing-Fork にはフォルダが残るので、いらなければスマホ側でも削除してください\n"
+                "・スマホ側で残したままだと、また「共有の誘い」が届くことがあります（そのときは［今回は断る］で大丈夫です）"
+        ) != QMessageBox.Yes:
+            return
+        c = self.client()
+        if c:
+            self.run(lambda: st.remove_folder(c, f["id"]), f"「{f['label']}」の同期をやめました（ファイルはそのまま残っています）")
+
     def on_pause_folder(self):
         if not self.snap:
             return
@@ -800,10 +826,13 @@ class MainWindow(QMainWindow):
         d = dialogs.FolderSettingsDialog(self, f, self.snap["devices"])
         if d.exec() != dialogs.QDialog.Accepted:
             return
-        ftype, ids, trash = d.values()
+        label, ftype, ids, trash = d.values()
+        label = label or f["label"]
         c = self.client()
         if c:
-            self.run(lambda: st.update_folder(c, f["id"], ftype, ids, trash), f"「{f['label']}」の設定を保存しました")
+            self.run(lambda: st.update_folder(c, f["id"], ftype, ids, trash,
+                                              label if label != f["label"] else None),
+                     f"「{label}」の設定を保存しました")
 
     def on_new_folder(self):
         if not self.snap:
@@ -843,7 +872,6 @@ def autostart_entry():
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("kayoimado")
-    app.setApplicationDisplayName("かよい窓")
     app.setDesktopFileName("kayoimado")
     icon = os.path.join(os.path.dirname(__file__), "kayoimado.svg")
     app.setWindowIcon(QIcon.fromTheme("kayoimado", QIcon(icon)))
