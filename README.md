@@ -5,14 +5,15 @@ Ubuntu のパソコンと Android スマホのあいだで、ファイルをか�
 
 「Samba の設定でつまずいた」「スマホとパソコンのファイルのやりとりが面倒」という人のために作りました。
 
-**English:** KayoiMado is a friendly Japanese front end for Syncthing that makes file sync between Ubuntu and Android phones easy — including a "reception mode" where a phone just scans a QR code to get step-by-step instructions and is accepted automatically. Ports to Windows / macOS and new ideas are very welcome — feel free to fork it!
+**English:** KayoiMado is a friendly front end for Syncthing (Japanese and English UI) that makes file sync between Ubuntu and Android phones easy — including a "reception mode" where a phone just scans a QR code to get step-by-step instructions and is accepted automatically. Ports to Windows / macOS and new ideas are very welcome — feel free to fork it! The UI switches to English automatically when your Ubuntu is not in Japanese (or use the 🔤 English button, or `kayoimado --lang en`). Better translations are welcome in `kayoimado/i18n.py`.
 
 ![かよい窓のメイン画面](docs/screenshot-1-main.png)
 
-## できること（v0.6）
+## できること（v0.7）
 
 - **ようす**：Syncthing が動いているか、スマホがつながっているか、フォルダの同期の進み具合を日本語で表示（止まっていればボタン1つで起動）
 - **🪄 受付モード（かんたん登録）**：スマホで QR コードを読むと日本語の手順ページが開き、届いた登録は自動で受け入れ、フォルダの共有まで済ませます
+- **📱 スマホの保存先**（v0.6.1）：スマホで QR を読むと、フォルダごとの保存先の住所を［住所をコピー］で写せるページが開きます（Syncthing-Fork のディレクトリの欄に貼るだけ）。カメラの写真やダウンロードなど、スマホの主なフォルダの住所も載っています
 - **届いている誘い**：スマホからの「機器の登録」「フォルダの共有」の誘いを日本語で知らせ、ボタン1つで受け入れ（置き場所・向き・ゴミ箱も選べます）
 - **やりとり**：ファイルをドラッグ＆ドロップで家族のスマホへ送る、相手に届いたかを確認（届いたら通知）、相手から届いたら通知、届いたものの一覧（受け取り箱）
 - **安心機能**（v0.5）：消したファイルをゴミ箱から戻す、食い違いを見つけて残すほうを選ぶ、機器やフォルダの一時停止、機器を外す
@@ -21,6 +22,9 @@ Ubuntu のパソコンと Android スマホのあいだで、ファイルをか�
 - **送ったものの記録**（v0.6）：いつ・何を・誰に送って、いつ届いたかがわかります
 - **外出先・電池**（v0.6）：家の中だけで同期するか外出先でも同期するかの切り替えと、スマホの通信量・電池を守る設定の案内
 - **トレイ常駐**（v0.5）：窓を閉じても見張りを続け、誘いや届いたものを通知。ログインしたら自動で起動もできます
+- **💾 設定の保存と復元**（v0.7）：Ubuntu を入れ直す前に設定を 1 つのファイルに保存しておけば、入れ直したあとスマホを登録し直さずに元どおり同期できます（`kayoimado --export` ／ `--import` で、よみがえり窓などからも使えます）
+- **受付モードがひと続きに**（v0.7）：スマホを受け入れると、そのスマホに届くフォルダと保存先の住所が、手順ページの中にそのまま出ます
+- **🔤 English**（v0.7）：英語の画面に切りかえられます（スマホに出す案内ページは、今は日本語だけです）
 - **フォルダ**：ひな形から作る（スマホの写真・勉強資料・音楽・DEB/APK・兄とのおくりもの・司法書士クエスト配布）、名前・向き・共有する相手・ゴミ箱を変える、同期をやめる
 - 機器の名前を変える、このパソコンの ID を QR コードで表示
 - お試しモード（`kayoimado --demo`）：Syncthing がなくても、作り物のデータで画面を見られます
@@ -37,16 +41,20 @@ Ubuntu のパソコンと Android スマホのあいだで、ファイルをか�
 |---|---|
 | ![消したファイルを戻す](docs/screenshot-6-restore.png) | ![食い違い](docs/screenshot-7-conflict.png) |
 
+| 設定の保存と復元 | 英語の画面 |
+|---|---|
+| ![設定の保存と復元](docs/screenshot-10-backup.png) | ![English](docs/screenshot-11-english.png) |
+
 | フォルダの設定とおまかせ | 外出先・電池 |
 |---|---|
 | ![フォルダの設定](docs/screenshot-8-settings.png) | ![外出先・電池](docs/screenshot-9-away.png) |
 
 ## インストール
 
-[Releases](https://github.com/kenjiiida-commits/KayoiMado/releases) から `kayoimado_0.6.0_all.deb` をダウンロードして、端末で次を実行します（いれ窓でダブルクリックしても入れられます）。
+[Releases](https://github.com/kenjiiida-commits/KayoiMado/releases) から `kayoimado_0.7.0_all.deb` をダウンロードして、端末で次を実行します（いれ窓でダブルクリックしても入れられます）。
 
 ```sh
-sudo apt install ./kayoimado_0.6.0_all.deb
+sudo apt install ./kayoimado_0.7.0_all.deb
 ```
 
 Syncthing などの必要なものも一緒に入ります。入れたら、アプリの一覧から「かよい窓」を開いてください。
@@ -81,14 +89,16 @@ python3 -m kayoimado
 | v0.4 ✅ | 受付モード（QR で手順ページ＋自動受け入れ） |
 | v0.5 ✅ | 安心機能（ゴミ箱から戻す・食い違い・一時停止・機器を外す）、届いた確認、トレイ常駐と自動起動 |
 | v0.6 ✅ | 送ったものの記録、古いファイルの片付け、APK の自動配布、写真の整理、窓シリーズで開く、空き容量、外出先・電池の設定 |
-| v0.7 | 使いながら考える（お兄さんとの毎日の使い心地から） |
+| v0.7 ✅ | 設定の保存と復元、受付モードと保存先をひと続きに、英語の画面 |
+| v0.8 | かよい窓 スマホ版（Syncthing-Fork の前に立つ日本語アプリ）→ [設計メモ](docs/smartphone-plan.md) |
 | いつか | 事務所モード：事務所の中だけでつなぐ設定（外部の中継を使わない）、PC どうしの受け渡し |
 
 ## やってみたいけど手が回らないこと（手伝ってくれる人を歓迎します）
 
 - Windows 版・Mac 版（PySide6 なので移植しやすいはずです。Syncthing まわりは `kayoimado/syncthing.py` にまとめてあります）
-- 英語の画面
-- スマホ側のかんたん設定アプリ（Syncthing-Fork の前に立つアプリ）
+- 英語の訳の改善、ほかの言語（`kayoimado/i18n.py` の辞書に足すだけです）
+- スマホの案内ページの英語版
+- スマホ側のかんたん設定アプリ（[設計メモ](docs/smartphone-plan.md)。Flutter で作る予定ですが、先に作ってくれる人も歓迎）
 
 改造・提案は大歓迎です。フォークして自由に作り変えてください。アイデアは Discussions へどうぞ。
 

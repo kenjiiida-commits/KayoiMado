@@ -33,6 +33,8 @@ MAX_RECEIVED = 300
 
 def notify(title, body):
     """デスクトップの通知を出す（notify-send が無ければ何もしない）"""
+    from .i18n import T
+    title, body = T(title), T(body)
     if shutil.which("notify-send"):
         try:
             subprocess.Popen(["notify-send", "-a", "かよい窓", "-i", "kayoimado", title, body],

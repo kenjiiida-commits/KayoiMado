@@ -30,7 +30,8 @@ Recommends: python3-qrcode, libnotify-bin
 Maintainer: Kenji Iida <kenjiiida-commits@users.noreply.github.com>
 Homepage: https://github.com/kenjiiida-commits/KayoiMado
 Description: Easy file sync between Ubuntu and Android phones
- KayoiMado (Kayoi-mado) is a friendly Japanese front end for Syncthing.
+ KayoiMado (Kayoi-mado) is a friendly front end for Syncthing
+ (Japanese and English user interface).
  It shows whether Syncthing is running, which phones are connected,
  and how far each folder has synced, in plain words. Made for people
  who gave up on Samba and just want files to move between their PC
@@ -81,6 +82,20 @@ Description: Easy file sync between Ubuntu and Android phones
  photo organizing, opening received files with other Mado-series apps
  (Nagamemado, PYAMP, IreMado), a free disk space indicator, and a
  setting to sync only at home or also when away.
+ .
+ New in 0.6.1: a phone page (opened by scanning a QR code) that lists
+ each shared folder with a recommended storage path on the phone and a
+ copy button, so the path can be pasted into Syncthing-Fork.
+ .
+ New in 0.6.2: the phone page also lists common Android folders
+ (camera, downloads, screenshots, pictures, documents, music) with copy
+ buttons, for sharing a phone folder with the PC.
+ .
+ New in 0.7.0: back up and restore all settings (device identity,
+ devices, folders) to one file, so a reinstalled Ubuntu keeps syncing
+ without registering phones again (also kayoimado --export / --import).
+ Reception mode now shows the phone its folders and paths right away.
+ English user interface (automatic, or --lang en).
  .
  Includes a demo mode that shows sample data without Syncthing.
 CTRL

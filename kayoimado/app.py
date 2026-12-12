@@ -22,9 +22,11 @@ from . import __version__
 from . import syncthing as st
 from . import dialogs
 from .exchange import ExchangeTab
-from .reception import ReceptionDialog
+from .reception import ReceptionDialog, FolderGuideDialog
 from . import safety
 from . import extras
+from . import backup
+from . import i18n
 from .exchange import notify
 
 REFRESH_MS = 3000
@@ -199,6 +201,14 @@ class MainWindow(QMainWindow):
         away.setToolTip("家の外でも同期するか、スマホの通信量と電池を守る設定の案内")
         away.clicked.connect(lambda: extras.AwayDialog(self, self.demo).exec())
         top.addWidget(away)
+        bk = QPushButton("💾 保存・復元")
+        bk.setToolTip("Ubuntu を入れ直すときのために、設定を 1 つのファイルに保存・復元します")
+        bk.clicked.connect(lambda: backup.BackupDialog(self, self.demo).exec())
+        top.addWidget(bk)
+        lang = QPushButton("🔤 日本語" if i18n.LANG == "en" else "🔤 English")
+        lang.setToolTip("Switch the language (restart KayoiMado to apply) / 画面の言語を切りかえます")
+        lang.clicked.connect(self.toggle_language)
+        top.addWidget(lang)
         refresh = QPushButton("↻ 今すぐ更新")
         refresh.clicked.connect(self.refresh)
         top.addWidget(refresh)
@@ -311,6 +321,10 @@ class MainWindow(QMainWindow):
         rmf.setToolTip("選んだフォルダの同期をやめます（PC の中のファイルは消えません）")
         rmf.clicked.connect(self.on_remove_folder)
         frow.addWidget(rmf)
+        pg = QPushButton("📱 スマホの保存先")
+        pg.setToolTip("スマホで QR を読むと、フォルダごとの保存先の住所をコピーできるページが開きます")
+        pg.clicked.connect(self.on_folder_guide)
+        frow.addWidget(pg)
         rs = QPushButton("🛟 消したファイルを戻す")
         rs.clicked.connect(self.on_restore)
         frow.addWidget(rs)
@@ -381,6 +395,15 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(2500, self.refresh)
         else:
             QMessageBox.warning(self, "かよい窓", msg)
+
+    def toggle_language(self):
+        new = "ja" if i18n.LANG == "en" else "en"
+        self.settings.data["language"] = new
+        self.settings.save()
+        QMessageBox.information(
+            self, "KayoiMado",
+            "かよい窓を起動し直すと、日本語の画面になります。" if new == "ja"
+            else "Restart KayoiMado to switch to English.\n（起動し直すと英語の画面になります）")
 
     def open_folder(self, row, _col):
         item = self.f_table.item(row, 6)
@@ -850,6 +873,12 @@ class MainWindow(QMainWindow):
                      f"「{f['label']}」の同期を" + ("一時停止しました" if pause else "再開しました"))
 
     # ───────── v0.5：安心機能 ─────────
+    def on_folder_guide(self):
+        if not self.snap:
+            QMessageBox.information(self, "かよい窓", "Syncthing が動き出してから使えます。")
+            return
+        FolderGuideDialog(self, self.snap, self.demo).show()
+
     def on_restore(self):
         if not self.snap:
             return
@@ -932,7 +961,12 @@ def autostart_entry():
 
 
 def main():
+    i18n.choose(sys.argv, extras.Settings().data.get("language"))
+    code = backup.cli(sys.argv[1:])
+    if code is not None:
+        return code
     app = QApplication(sys.argv)
+    i18n.install(app)
     app.setApplicationName("kayoimado")
     app.setDesktopFileName("kayoimado")
     icon = os.path.join(os.path.dirname(__file__), "kayoimado.svg")
