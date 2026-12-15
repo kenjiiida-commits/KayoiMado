@@ -139,7 +139,7 @@ def tilde(path):
 class AcceptFolderDialog(QDialog):
     """スマホから届いたフォルダの誘いを受け入れる"""
 
-    def __init__(self, parent, label, device_name):
+    def __init__(self, parent, label, device_name, hint=None):
         super().__init__(parent)
         self.setWindowTitle("フォルダの誘いを受け入れる")
         lay = QVBoxLayout(self)
@@ -153,8 +153,12 @@ class AcceptFolderDialog(QDialog):
         form.addRow("PC での置き場所", self.path)
         lay.addLayout(form)
         guess = "receiveonly" if any(w in label.lower() for w in ("camera", "dcim", "カメラ", "写真")) else "sendreceive"
-        self.direction = DirectionPicker(guess)
+        self.direction = DirectionPicker(hint or guess)
         lay.addWidget(self.direction)
+        if hint:
+            note = QLabel("✔ 相手のかよい窓に合わせて、向きを選んでおきました。")
+            note.setStyleSheet("color: #2e7d32;")
+            lay.addWidget(note)
         self.trash = trash_box()
         lay.addWidget(self.trash)
         bb = QDialogButtonBox()

@@ -179,7 +179,13 @@ EN = {
         "For distribution folders. Old files go to the desktop trash (with “send only” they are also removed from phones)",
     "🖼 届いた写真を「ピクチャ/かよい窓/2026年12月」のように月ごとにコピーして整理する":
         "🖼 Copy arriving photos into monthly folders under Pictures/KayoiMado",
-    "保存する": "Save", "同期するフォルダを作る": "Create a synced folder",
+    "保存する": "Save",
+    "📂 APK を選ぶ": "📂 Choose APK",
+    "ページから配る、かよい窓スマホ版の APK を選びます（次の受付から使います）": "Choose the KayoiMado for Android APK to offer on the page (used from the next reception)",
+    "📱 スマホ版の APK が見つかりません（なくても登録はできます）": "📱 No KayoiMado for Android APK found (registration still works)",
+    "かよい窓スマホ版の APK": "KayoiMado for Android APK",
+    "次に受付モードを開いたときから、ページで配ります。": "It will be offered on the page from the next reception.",
+    "✔ 相手のかよい窓に合わせて、向きを選んでおきました。": "✔ The direction was chosen to match the other KayoiMado.", "同期するフォルダを作る": "Create a synced folder",
     "作ると、選んだスマホの Syncthing-Fork に誘いが届きます。スマホでアプリを開いて受け入れてください。":
         "The selected phones get an invitation in Syncthing-Fork. Open the app on the phone and accept it.",
     "作る": "Create", "スマホにこのパソコンを登録する": "Register this PC on a phone",
@@ -302,6 +308,7 @@ PATTERNS = [
     (r"^⚠ 「(.+)」の場所 (.+) を作れませんでした。$", r"⚠ Could not create “\1” at \2."),
     (r"^空のフォルダを作りました：(.+)。スマホとつながると、中身が届きます。$", r"Created empty folders: \1. Contents arrive when the phones connect."),
     (r"^「(.+)」の設定$", r"Settings for “\1”"),
+    (r"^📱 スマホ版：ページからダウンロードできます（(.+)）$", r"📱 KayoiMado for Android: downloadable from the page (\1)"),
     (r"^<b>(.+)</b> から「<b>(.+)</b>」フォルダの共有の誘いが届いています。<br>PC のどこに置くかと、同期の向きを決めてください。$",
      r"<b>\1</b> invites you to share the folder “<b>\2</b>”.<br>Choose where to keep it on this PC and the sync direction."),
     (r"^(.*?)(\d+)件届きました$", r"\1\2 file(s) arrived"),

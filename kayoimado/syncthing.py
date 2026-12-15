@@ -263,12 +263,31 @@ def add_folder(client, folder_id, label, path, ftype, device_ids, trash=True):
     })
 
 
-def new_folder_id():
-    """Syncthing と同じ形（xxxxx-xxxxx）の新しいフォルダ ID"""
+# 向きの目印：フォルダ ID の頭に「受け入れる側がどの向きにするとよいか」を入れておく
+#   kayoi-r-…  受け入れる側は「受け取るだけ」（こちらが送るだけのとき）
+#   kayoi-s-…  受け入れる側は「送るだけ」（こちらが受け取るだけのとき）
+#   kayoi-b-…  受け入れる側も「両方向」
+# かよい窓スマホ版も同じ目印を読み書きする。
+HINT_FOR = {"sendonly": "r", "receiveonly": "s", "sendreceive": "b"}
+HINT_TYPE = {"r": "receiveonly", "s": "sendonly", "b": "sendreceive"}
+
+
+def new_folder_id(ftype=None):
+    """新しいフォルダ ID（向きが分かれば目印つき）"""
     import random
     import string
     chars = string.ascii_lowercase + string.digits
-    return "-".join("".join(random.choice(chars) for _ in range(5)) for _ in range(2))
+    body = "-".join("".join(random.choice(chars) for _ in range(5)) for _ in range(2))
+    hint = HINT_FOR.get(ftype or "")
+    return f"kayoi-{hint}-{body}" if hint else body
+
+
+def hinted_type(folder_id):
+    """フォルダ ID の目印から、受け入れる側のおすすめの向き（なければ None）"""
+    parts = (folder_id or "").split("-")
+    if len(parts) >= 3 and parts[0] == "kayoi":
+        return HINT_TYPE.get(parts[1])
+    return None
 
 
 def update_folder(client, folder_id, ftype=None, device_ids=None, trash=None, label=None):

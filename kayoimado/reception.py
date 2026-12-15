@@ -11,6 +11,8 @@ Android の決まりで、アプリのインストールと ID の貼り付け�
 import html
 import ipaddress
 import json
+import os
+import shutil
 import socket
 import threading
 import time
@@ -121,6 +123,7 @@ PAGE = """<!DOCTYPE html>
  パソコンのかよい窓に「フォルダの共有の誘い」が届くので、パソコンで受け入れてください。</p>
  @@COMMON@@
 </div>
+@@APK@@
 <script>
 function cp() {{ copyText(document.getElementById('pcid').innerText, 'cpmsg'); }}
 {copy_js}
@@ -291,15 +294,50 @@ FOLDER_PAGE = """<!DOCTYPE html>
 """
 
 
+APK_NAME = "kayoimado-phone.apk"
+
+
+def find_phone_apk(settings_path=None):
+    """配れるかよい窓スマホ版の APK を探す（いちばん新しいもの）"""
+    import glob
+    if settings_path and os.path.isfile(os.path.expanduser(settings_path)):
+        return os.path.expanduser(settings_path)
+    pats = [
+        "~/development/KayoiMado/phone/dist/kayoimado-phone_*.apk",
+        "~/.local/share/kayoimado/kayoimado-phone*.apk",
+        "/usr/share/kayoimado/kayoimado-phone*.apk",
+        "~/ダウンロード/kayoimado-phone*.apk",
+        "~/Downloads/kayoimado-phone*.apk",
+    ]
+    found = []
+    for p in pats:
+        found += glob.glob(os.path.expanduser(p))
+    return max(found, key=os.path.getmtime) if found else None
+
+
+def apk_html(apk):
+    if not apk:
+        return ""
+    mb = os.path.getsize(apk) / 1024 / 1024
+    return f"""<div class="step"><span class="num">7</span><b>（おすすめ）かよい窓スマホ版を入れる</b>
+ <p class="small">Syncthing-Fork の前に立つ日本語のアプリです。次からフォルダの誘いが届いたら、
+ ［受け入れる］を押すだけで保存先も向きも自動で決まります。</p>
+ <a class="btn" href="/{APK_NAME}" download>📥 かよい窓スマホ版をダウンロード（約 {mb:.0f} MB）</a>
+ <p class="small">ダウンロードが終わったら通知を押して入れます。「この提供元のアプリを許可」と聞かれたら、
+ 許可してから［インストール］を押してください。<br>
+ はじめて開いたときに Syncthing-Fork の「API キー」を聞かれます。調べ方はアプリの画面に書いてあります。</p>
+</div>"""
+
+
 class ReceptionServer:
     """案内ページを出す小さなウェブサーバー（家の中だけ・時間限定）"""
 
-    def __init__(self, device_id, pc_name, folders=(), page=None):
+    def __init__(self, device_id, pc_name, folders=(), page=None, apk=None):
         self.state = {"accepted": [], "open": True, "folders": []}
         if page is None:
             page = build_page(PAGE, folders, fork=FORK_URL, fdroid=FDROID_URL,
                               device_id=html.escape(device_id), pc_name=html.escape(pc_name))
-        page = page.encode("utf-8")
+        page = localize(page.replace("@@APK@@", apk_html(apk))).encode("utf-8")
         state = self.state
 
         class Handler(BaseHTTPRequestHandler):
@@ -309,6 +347,19 @@ class ReceptionServer:
                     ctype = "application/json; charset=utf-8"
                 elif self.path in ("/", "/index.html"):
                     body, ctype = page, "text/html; charset=utf-8"
+                elif self.path == "/" + APK_NAME and apk and os.path.isfile(apk):
+                    # スマホ版の APK をそのまま渡す（大きいので少しずつ送る）
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/vnd.android.package-archive")
+                    self.send_header("Content-Disposition", f'attachment; filename="{APK_NAME}"')
+                    self.send_header("Content-Length", str(os.path.getsize(apk)))
+                    self.end_headers()
+                    try:
+                        with open(apk, "rb") as f:
+                            shutil.copyfileobj(f, self.wfile, 1024 * 256)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    return
                 else:
                     self.send_error(404)
                     return
@@ -382,6 +433,19 @@ class ReceptionDialog(QDialog):
             fl.addWidget(QLabel("（まだフォルダがありません。あとで「＋ フォルダを作る」で共有できます）"))
         lay.addWidget(fbox)
 
+        st_ = getattr(window, "settings", None)
+        self.apk = find_phone_apk(st_.data.get("phone_apk") if st_ else None)
+        arow = QHBoxLayout()
+        self.apk_label = QLabel()
+        self.apk_label.setWordWrap(True)
+        arow.addWidget(self.apk_label, 1)
+        pick = QPushButton("📂 APK を選ぶ")
+        pick.setToolTip("ページから配る、かよい窓スマホ版の APK を選びます（次の受付から使います）")
+        pick.clicked.connect(self.pick_apk)
+        arow.addWidget(pick)
+        lay.addLayout(arow)
+        self.show_apk()
+
         self.pic = QLabel()
         self.pic.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.pic)
@@ -409,7 +473,7 @@ class ReceptionDialog(QDialog):
         self.server = None
         if not demo:
             try:
-                self.server = ReceptionServer(snap["my_id"], "自宅のパソコン", snap["folders"])
+                self.server = ReceptionServer(snap["my_id"], "自宅のパソコン", snap["folders"], apk=self.apk)
                 url = self.server.url
             except OSError as e:
                 QMessageBox.warning(self, "かよい窓", str(e))
@@ -429,6 +493,25 @@ class ReceptionDialog(QDialog):
         self.tick.timeout.connect(self.update_timer)
         self.tick.start(1000)
         self.update_timer()
+
+    def show_apk(self):
+        if self.apk:
+            self.apk_label.setText(f"📱 スマホ版：ページからダウンロードできます（{os.path.basename(self.apk)}）")
+        else:
+            self.apk_label.setText("📱 スマホ版の APK が見つかりません（なくても登録はできます）")
+
+    def pick_apk(self):
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self, "かよい窓スマホ版の APK", os.path.expanduser("~"), "APK (*.apk)")
+        if not path:
+            return
+        st_ = getattr(self.win, "settings", None)
+        if st_:
+            st_.data["phone_apk"] = path
+            st_.save()
+        self.apk = path
+        self.show_apk()
+        QMessageBox.information(self, "かよい窓", "次に受付モードを開いたときから、ページで配ります。")
 
     @staticmethod
     def default_name(snap):
@@ -479,7 +562,7 @@ class ReceptionDialog(QDialog):
                     if cb.isChecked() and f["label"] not in have:
                         self.server.state["folders"].append({
                             "label": f["label"], "path": phone_path(f["label"]),
-                            "kind": PHONE_TYPE.get(f.get("type", "sendreceive"), "")})
+                            "kind": localize(PHONE_TYPE.get(f.get("type", "sendreceive"), ""))})
             self.list.addItem(f"✔ {name}（{p.get('address', '')}）")
             self.win.statusBar().showMessage(f"🪄 「{name}」を自動で受け入れました", 8000)
             self.win.pending_key = None
@@ -560,3 +643,93 @@ class FolderGuideDialog(QDialog):
             self.server.stop()
             self.server = None
         super().closeEvent(e)
+
+
+# ---- スマホに出すページの英語版（v0.9） ----
+# ページの日本語を、この表で英語に置きかえる（長いものから順に）。
+PAGE_EN = [
+    ('<html lang="ja">', '<html lang="en">'),
+    ("かよい窓 かんたん登録", "KayoiMado easy setup"),
+    ("かよい窓 スマホの保存先", "KayoiMado phone folders"),
+    ("Syncthing-Fork を入れる", "Install Syncthing-Fork"),
+    ("もう入っていれば、2 へ進んでください。", "If it is already installed, go to step 2."),
+    ("Syncthing-Fork の入手ページを開く", "Open the Syncthing-Fork download page"),
+    ("（F-Droid が無いとき）F-Droid を入れる", "(No F-Droid yet?) Get F-Droid"),
+    ("パソコンの ID をコピーする", "Copy the PC's ID"),
+    ("ID をコピーする", "Copy ID"),
+    ("Syncthing-Fork にパソコンを登録する", "Add the PC in Syncthing-Fork"),
+    ("Syncthing-Fork を開き、「デバイス」の画面にする", "Open Syncthing-Fork and go to “Devices”"),
+    ("「＋」（デバイスを追加）を押す", "Tap “+” (add device)"),
+    ("デバイス ID の欄を長押しして「貼り付け」", "Long-press the Device ID field and paste"),
+    ("」など、わかりやすく", "” or any name you like"),
+    ("名前は「", "Name it “"),
+    ("右上の保存（✓）を押す", "Tap save (✓) at the top right"),
+    ("パソコンが受け入れるのを待っています…", "Waiting for the PC to accept…"),
+    ("パソコンが受け入れるのを待つ", "Wait for the PC to accept"),
+    ("フォルダの共有を受け入れる", "Accept the shared folders"),
+    ("しばらくすると、スマホに「フォルダを共有しますか」というお知らせが届きます\n （届かないときは、Syncthing-Fork を開いて「フォルダ」の画面を見てください）。",
+     "Soon the phone gets a “share folder?” notification\n (if not, open Syncthing-Fork and look at “Folders”)."),
+    ("お知らせ（または「フォルダ」の画面の表示）を押して「追加」", "Tap the notification (or the entry under “Folders”) and choose “Add”"),
+    ("<b>保存先（ディレクトリ）</b>を選ぶ。選ぶ画面が出ないときは、下の［住所をコピー］で写して、ディレクトリの欄に貼り付け",
+     "Choose the <b>directory</b>. If there is no picker, use [Copy path] below and paste it into the directory field"),
+    ("パソコンが受け入れると、このスマホに届くフォルダと、おすすめの保存先がここに出ます。",
+     "Once the PC accepts, the folders for this phone and suggested paths appear here."),
+    ("これで完了です。パソコンでそのフォルダに入れたファイルが、自動でスマホに届きます。",
+     "That's it. Files put in that folder on the PC arrive on this phone automatically."),
+    ("通信量が気になるときは、Syncthing-Fork の設定の「動作条件」で「Wi-Fi のときだけ」を選んでおくと安心です。",
+     "To save mobile data, choose “Wi-Fi only” under Run conditions in Syncthing-Fork's settings."),
+    ("（必要なら）スマホのフォルダをパソコンに送る", "(Optional) Send a phone folder to the PC"),
+    ("カメラの写真などをパソコンに集めたいときは、Syncthing-Fork の「フォルダ」の画面で「＋」を押し、\n ディレクトリに下の住所を貼り付けて、共有する相手にパソコンを選んで保存します。\n パソコンのかよい窓に「フォルダの共有の誘い」が届くので、パソコンで受け入れてください。",
+     "To collect camera photos etc. on the PC, tap “+” under “Folders” in Syncthing-Fork,\n paste a path below into the directory field, share it with the PC and save.\n KayoiMado on the PC then shows an invitation; accept it there."),
+    ("（おすすめ）かよい窓スマホ版を入れる", "(Recommended) Install KayoiMado for Android"),
+    ("Syncthing-Fork の前に立つ日本語のアプリです。次からフォルダの誘いが届いたら、\n ［受け入れる］を押すだけで保存先も向きも自動で決まります。",
+     "A small app in front of Syncthing-Fork (Japanese UI). Next time a folder invitation arrives,\n just tap [Accept] and the path and direction are filled in."),
+    ("かよい窓スマホ版をダウンロード（約", "Download KayoiMado for Android (about"),
+    (" MB）</a>", " MB)</a>"),
+    ("ダウンロードが終わったら通知を押して入れます。「この提供元のアプリを許可」と聞かれたら、\n 許可してから［インストール］を押してください。",
+     "When the download finishes, tap the notification to install. If asked to allow apps from this source,\n allow it and then tap [Install]."),
+    ("はじめて開いたときに Syncthing-Fork の「API キー」を聞かれます。調べ方はアプリの画面に書いてあります。",
+     "On first start it asks for Syncthing-Fork's API key; the app explains where to find it."),
+    ("Syncthing-Fork で、フォルダの共有のお知らせ（または「フォルダ」の画面）を開いて「追加」",
+     "In Syncthing-Fork, open the share notification (or “Folders”) and choose “Add”"),
+    ("下の一覧から同じ名前のフォルダを探して［住所をコピー］", "Find the folder with the same name below and tap [Copy path]"),
+    ("Syncthing-Fork の<b>ディレクトリ</b>の欄を長押しして「貼り付け」", "Long-press the <b>directory</b> field in Syncthing-Fork and paste"),
+    ("フォルダがまだ無くても、Syncthing-Fork が自動で作ります。「書き込めません」と出たときは、\n Android の設定で Syncthing-Fork に「すべてのファイルへのアクセス」を許可してください。",
+     "Syncthing-Fork creates the folder if it does not exist. If it says it cannot write,\n allow “All files access” for Syncthing-Fork in Android settings."),
+    ("📥 パソコンから届くフォルダの保存先", "📥 Paths for folders from the PC"),
+    ("📤 スマホのフォルダをパソコンに送るとき", "📤 Sending a phone folder to the PC"),
+    ("Syncthing-Fork の「フォルダ」の画面で「＋」を押し、ディレクトリにこの住所を貼り付けます。\n 共有する相手にパソコンを選んで保存すると、かよい窓に「フォルダの共有の誘い」が届きます。\n 機種によって場所が少し違うことがあります。",
+     "Tap “+” under “Folders” in Syncthing-Fork and paste one of these paths as the directory.\n Share it with the PC and save; KayoiMado then shows an invitation.\n Paths can differ slightly between phones."),
+    ("使い方", "How to use"),
+    ("このスマホに届くフォルダ", "Folders for this phone"),
+    ("（同じ名前のものを受け入れてください）", " (accept the ones with the same name)"),
+    ("スマホでの保存先（おすすめ）：", "Suggested path on the phone:"),
+    ("住所をコピー", "Copy path"),
+    ("フォルダの種類は「<b>", "Choose folder type “<b>"),
+    ("</b>」を選ぶと、パソコンと向きがそろいます。", "</b>” to match the PC."),
+    ("✔ パソコンが「", "✔ The PC accepted “"),
+    ("」を受け入れました！ 5 へ進んでください", "”! Go on to step 5"),
+    ("（受付は終わりました）", " (reception has ended)"),
+    ("✔ コピーしました。Syncthing-Fork の欄を長押しして「貼り付け」", "✔ Copied. Long-press the field in Syncthing-Fork and paste"),
+    ("コピーできませんでした。住所を長押しして選んでコピーしてください", "Could not copy. Long-press the path to select and copy it"),
+    ("受信のみ（Receive Only）", "Receive Only"), ("送信のみ（Send Only）", "Send Only"),
+    ("送受信（Send & Receive）", "Send & Receive"),
+    ("カメラで撮った写真", "Camera photos"), ("写真を PC に集めたいとき", "To collect photos on the PC"),
+    ("ダウンロードしたファイル", "Downloads"), ("ブラウザやメールで保存したもの", "Saved from the browser or mail"),
+    ("スクリーンショット", "Screenshots"), ("画面の写真", "Pictures of the screen"),
+    ("写真全般（アプリが保存したもの）", "Pictures (saved by apps)"),
+    ("LINE などのアプリが保存した画像も入ることがあります", "Images saved by apps such as LINE may be here too"),
+    ("書類", "Documents"), ("PDF やメモ", "PDFs and notes"), ("音楽", "Music"), ("スマホの音楽", "Music on the phone"),
+    ("、", ", "),
+]
+PAGE_EN.sort(key=lambda kv: -len(kv[0]))
+
+
+def localize(page):
+    """英語モードなら、スマホに出すページを英語にする"""
+    from . import i18n
+    if i18n.LANG != "en":
+        return page
+    for ja, en in PAGE_EN:
+        page = page.replace(ja, en)
+    return page

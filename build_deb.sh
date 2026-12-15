@@ -97,6 +97,11 @@ Description: Easy file sync between Ubuntu and Android phones
  Reception mode now shows the phone its folders and paths right away.
  English user interface (automatic, or --lang en).
  .
+ New in 0.9.0: the reception page offers KayoiMado for Android (the
+ phone app) as a direct download from this PC, folder IDs carry a
+ direction hint so the other side picks the right direction
+ automatically, and the phone guide pages are available in English.
+ .
  Includes a demo mode that shows sample data without Syncthing.
 CTRL
 cat > "$B/DEBIAN/postinst" <<'PI'

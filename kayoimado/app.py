@@ -700,7 +700,7 @@ class MainWindow(QMainWindow):
                 self.run(lambda: st.accept_device(c, i["device_id"], name.strip()),
                          f"「{name.strip()}」を登録しました")
             return
-        d = dialogs.AcceptFolderDialog(self, i["label"], i["device_name"])
+        d = dialogs.AcceptFolderDialog(self, i["label"], i["device_name"], st.hinted_type(i["folder_id"]))
         if d.exec() != dialogs.QDialog.Accepted:
             return
         label, path, ftype, trash = d.values()
@@ -941,7 +941,7 @@ class MainWindow(QMainWindow):
             msg = f"「{label}」を作りました"
             if ids:
                 msg += "。スマホの Syncthing-Fork で誘いを受け入れてください"
-            self.run(lambda: st.add_folder(c, st.new_folder_id(), label, path, ftype, ids, trash), msg)
+            self.run(lambda: st.add_folder(c, st.new_folder_id(ftype), label, path, ftype, ids, trash), msg)
 
 
 AUTOSTART_FILE = os.path.join(os.path.expanduser("~"), ".config", "autostart", "kayoimado.desktop")
