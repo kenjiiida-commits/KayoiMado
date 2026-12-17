@@ -97,6 +97,10 @@ Description: Easy file sync between Ubuntu and Android phones
  Reception mode now shows the phone its folders and paths right away.
  English user interface (automatic, or --lang en).
  .
+ New in 0.9.1: "keep files even if the other side deletes them"
+ (Syncthing ignoreDelete), on by default for phone photo folders, so you
+ can free up phone space while travelling without losing the PC copy.
+ .
  New in 0.9.0: the reception page offers KayoiMado for Android (the
  phone app) as a direct download from this PC, folder IDs carry a
  direction hint so the other side picks the right direction

@@ -300,8 +300,11 @@ APK_NAME = "kayoimado-phone.apk"
 def find_phone_apk(settings_path=None):
     """配れるかよい窓スマホ版の APK を探す（いちばん新しいもの）"""
     import glob
+    found = []
+    # 自分で選んだ APK も候補に入れて、いちばん新しいものを使う
+    # （前に 0.8.0 を選んでいても、0.9.0 を作ればそちらに切りかわる）
     if settings_path and os.path.isfile(os.path.expanduser(settings_path)):
-        return os.path.expanduser(settings_path)
+        found.append(os.path.expanduser(settings_path))
     pats = [
         "~/development/KayoiMado/phone/dist/kayoimado-phone_*.apk",
         "~/.local/share/kayoimado/kayoimado-phone*.apk",
@@ -309,7 +312,6 @@ def find_phone_apk(settings_path=None):
         "~/ダウンロード/kayoimado-phone*.apk",
         "~/Downloads/kayoimado-phone*.apk",
     ]
-    found = []
     for p in pats:
         found += glob.glob(os.path.expanduser(p))
     return max(found, key=os.path.getmtime) if found else None
@@ -502,7 +504,11 @@ class ReceptionDialog(QDialog):
 
     def pick_apk(self):
         from PySide6.QtWidgets import QFileDialog
-        path, _ = QFileDialog.getOpenFileName(self, "かよい窓スマホ版の APK", os.path.expanduser("~"), "APK (*.apk)")
+        # 今の APK のフォルダ（なければ phone/dist）から開く
+        start = os.path.dirname(self.apk) if self.apk else os.path.expanduser("~/development/KayoiMado/phone/dist")
+        if not os.path.isdir(start):
+            start = os.path.expanduser("~")
+        path, _ = QFileDialog.getOpenFileName(self, "かよい窓スマホ版の APK", self.apk or start, "APK (*.apk)")
         if not path:
             return
         st_ = getattr(self.win, "settings", None)

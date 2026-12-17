@@ -19,7 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const appVersion = '0.9.0';
+const appVersion = '0.9.1';
 const phoneRoot = '/storage/emulated/0';
 const orange = Color(0xFFE8833A);
 
@@ -610,8 +610,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           title: const Text('📷 カメラの写真をパソコンに集める'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('カメラのフォルダ（DCIM/Camera）を「送信のみ」で共有します。'
-                  'スマホで写真を消しても、パソコンの写真は消えません。\n\n送り先：'),
+              const Text('カメラのフォルダ（DCIM/Camera）を「送信のみ」で共有します。\n\n'
+                  '⚠ スマホで写真を消すと、ふつうはパソコンの写真も消えます。'
+                  'パソコンのかよい窓で受け入れるときに「🛡 相手が消しても、このPCには残す」に'
+                  'チェックが入っていれば、パソコンには残ります（v0.9.1 から最初から入っています）。\n\n送り先：'),
               for (final d in s.devices)
                 RadioListTile<String>(
                   value: d.id,
@@ -828,6 +830,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             '1. 写真やファイルのアプリで、送りたいものを選んで［共有］を押す\n'
             '2. 一覧から「Syncthing」を選ぶ\n'
             '3. 送り先のフォルダ（パソコンと共有しているもの）を選ぶ\n\n'
+            '容量を空けるために写真を消すのは、下のフォルダが「✔ 同期済み」になってからにしてください。\n'
             'パソコンに届くと、パソコンのかよい窓が知らせてくれます。\n'
             '（Syncthing-Fork の版によって、名前が少しちがうことがあります）',
             style: TextStyle(height: 1.6),

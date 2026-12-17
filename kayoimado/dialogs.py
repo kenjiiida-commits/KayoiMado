@@ -1,7 +1,7 @@
 """かよい窓 v0.2 の小さな画面（ダイアログ）たち"""
 import os
 
-from PySide6.QtCore import Qt, QRectF
+from PySide6.QtCore import Qt, QRectF, Signal
 from PySide6.QtGui import QPixmap, QPainter, QColor, QFont
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
@@ -38,6 +38,8 @@ TEMPLATES = [
 
 
 class DirectionPicker(QGroupBox):
+    changed = Signal()
+
     def __init__(self, current="sendreceive"):
         super().__init__("同期の向き")
         lay = QVBoxLayout(self)
@@ -49,6 +51,7 @@ class DirectionPicker(QGroupBox):
             self.buttons[key] = b
             lay.addWidget(b)
         self.set(current)
+        self.group.buttonClicked.connect(lambda _b: self.changed.emit())
 
     def set(self, key):
         (self.buttons.get(key) or self.buttons["sendreceive"]).setChecked(True)
@@ -131,6 +134,14 @@ def trash_box(checked=True):
     return cb
 
 
+def keep_box(checked=False):
+    cb = QCheckBox("🛡 相手が消しても、このPCには残す（スマホの容量を空けるために消すとき）")
+    cb.setToolTip("Syncthing の「Ignore Delete」です。スマホで写真を消しても、パソコンの写真は消えません。\n"
+                  "「このPCから送るだけ」のフォルダでは働きません。")
+    cb.setChecked(checked)
+    return cb
+
+
 def tilde(path):
     home = os.path.expanduser("~")
     return "~" + path[len(home):] if path.startswith(home) else path
@@ -161,6 +172,11 @@ class AcceptFolderDialog(QDialog):
             lay.addWidget(note)
         self.trash = trash_box()
         lay.addWidget(self.trash)
+        photo = any(w in label.lower() for w in ("camera", "dcim", "カメラ", "写真"))
+        self.keep = keep_box(hint == "receiveonly" or photo)
+        lay.addWidget(self.keep)
+        self.direction.changed.connect(lambda: self.keep.setEnabled(self.direction.value() != "sendonly"))
+        self.keep.setEnabled(self.direction.value() != "sendonly")
         bb = QDialogButtonBox()
         bb.addButton("受け入れる", QDialogButtonBox.AcceptRole)
         bb.addButton("やめる", QDialogButtonBox.RejectRole)
@@ -170,6 +186,9 @@ class AcceptFolderDialog(QDialog):
 
     def values(self):
         return self.name.text().strip(), self.path.value(), self.direction.value(), self.trash.isChecked()
+
+    def keep_deleted(self):
+        return self.keep.isChecked() and self.direction.value() != "sendonly"
 
 
 class FolderSettingsDialog(QDialog):
@@ -196,6 +215,10 @@ class FolderSettingsDialog(QDialog):
         lay.addWidget(self.devices)
         self.trash = trash_box(folder["versioning"] != "")
         lay.addWidget(self.trash)
+        self.keep = keep_box(bool(folder.get("ignore_delete")))
+        lay.addWidget(self.keep)
+        self.direction.changed.connect(lambda: self.keep.setEnabled(self.direction.value() != "sendonly"))
+        self.keep.setEnabled(self.direction.value() != "sendonly")
 
         # v0.6：かよい窓がしてくれる自動のおまかせ
         auto = QGroupBox("おまかせ（かよい窓が自動でします）")
@@ -231,6 +254,9 @@ class FolderSettingsDialog(QDialog):
 
     def values(self):
         return self.name.text().strip(), self.direction.value(), self.devices.value(), self.trash.isChecked()
+
+    def keep_deleted(self):
+        return self.keep.isChecked() and self.direction.value() != "sendonly"
 
     def extra(self):
         return {"keep": self.keep.value(), "organize": self.organize.isChecked(),

@@ -180,6 +180,9 @@ EN = {
     "🖼 届いた写真を「ピクチャ/かよい窓/2026年12月」のように月ごとにコピーして整理する":
         "🖼 Copy arriving photos into monthly folders under Pictures/KayoiMado",
     "保存する": "Save",
+    "🛡 相手が消しても、このPCには残す（スマホの容量を空けるために消すとき）": "🛡 Keep files here even if the other side deletes them (to free up phone space)",
+    "Syncthing の「Ignore Delete」です。スマホで写真を消しても、パソコンの写真は消えません。\n「このPCから送るだけ」のフォルダでは働きません。": "Syncthing's “Ignore Delete”. Deleting photos on the phone does not delete them on this PC.\nHas no effect on send-only folders.",
+    "🛡 消しても残す": "🛡 Keep deleted", "相手が消しても、このPCには残します": "Files deleted on the other side are kept on this PC",
     "📂 APK を選ぶ": "📂 Choose APK",
     "ページから配る、かよい窓スマホ版の APK を選びます（次の受付から使います）": "Choose the KayoiMado for Android APK to offer on the page (used from the next reception)",
     "📱 スマホ版の APK が見つかりません（なくても登録はできます）": "📱 No KayoiMado for Android APK found (registration still works)",
@@ -307,6 +310,7 @@ PATTERNS = [
     (r"^保存しました：\n(.+)$", r"Saved:\n\1"),
     (r"^⚠ 「(.+)」の場所 (.+) を作れませんでした。$", r"⚠ Could not create “\1” at \2."),
     (r"^空のフォルダを作りました：(.+)。スマホとつながると、中身が届きます。$", r"Created empty folders: \1. Contents arrive when the phones connect."),
+    (r"^🛡 消しても残す・(.+)$", lambda m: "🛡 Keep deleted · " + T(m[1])),
     (r"^「(.+)」の設定$", r"Settings for “\1”"),
     (r"^📱 スマホ版：ページからダウンロードできます（(.+)）$", r"📱 KayoiMado for Android: downloadable from the page (\1)"),
     (r"^<b>(.+)</b> から「<b>(.+)</b>」フォルダの共有の誘いが届いています。<br>PC のどこに置くかと、同期の向きを決めてください。$",

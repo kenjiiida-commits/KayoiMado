@@ -168,6 +168,7 @@ def snapshot(client):
             "shared": shared,
             "shared_ids": shared_ids,
             "versioning": (f.get("versioning") or {}).get("type", ""),
+            "ignore_delete": bool(f.get("ignoreDelete")),
             "remote": {},
         })
         # 相手ごとの届け具合（v0.5）
@@ -250,8 +251,12 @@ def default_folder_path(label):
     return os.path.join(os.path.expanduser("~"), "かよい窓", safe)
 
 
-def add_folder(client, folder_id, label, path, ftype, device_ids, trash=True):
-    """フォルダを作って共有する（スマホからの誘いの受け入れにも使う）"""
+def add_folder(client, folder_id, label, path, ftype, device_ids, trash=True, keep_deleted=False):
+    """フォルダを作って共有する（スマホからの誘いの受け入れにも使う）
+
+    keep_deleted：相手が消しても、こちらは消さない（Syncthing の ignoreDelete）。
+    旅先でスマホの写真を消して容量を空けても、パソコンには残したいときに使う。
+    """
     os.makedirs(os.path.expanduser(path), exist_ok=True)
     client.request("POST", "/rest/config/folders", {
         "id": folder_id,
@@ -260,6 +265,7 @@ def add_folder(client, folder_id, label, path, ftype, device_ids, trash=True):
         "type": ftype,
         "devices": [{"deviceID": d} for d in device_ids],
         "versioning": TRASHCAN if trash else NO_VERSIONING,
+        "ignoreDelete": bool(keep_deleted),
     })
 
 
@@ -290,8 +296,11 @@ def hinted_type(folder_id):
     return None
 
 
-def update_folder(client, folder_id, ftype=None, device_ids=None, trash=None, label=None):
+def update_folder(client, folder_id, ftype=None, device_ids=None, trash=None, label=None,
+                  keep_deleted=None):
     body = {}
+    if keep_deleted is not None:
+        body["ignoreDelete"] = bool(keep_deleted)
     if label:
         body["label"] = label
     if ftype is not None:

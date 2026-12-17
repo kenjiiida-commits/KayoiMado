@@ -497,7 +497,11 @@ class MainWindow(QMainWindow):
                 text += f"  {pct:.0f}%（残り {f['need_files']} 件・{human_bytes(f['need_bytes'])}）"
             tip = f["error"] or None
             ver = f["versioning"]
-            ver_item = cell(VERSIONING.get(ver, ver), ORANGE if ver == "" else None,
+            ver_text = VERSIONING.get(ver, ver)
+            if f.get("ignore_delete"):
+                ver_text = "🛡 消しても残す" + ("・" + ver_text if ver else "")
+            ver_item = cell(ver_text, ORANGE if ver == "" and not f.get("ignore_delete") else None,
+                            "相手が消しても、このPCには残します" if f.get("ignore_delete") else
                             "消したファイルを戻せません。「⚙ 設定を変える」でゴミ箱をオンにできます" if ver == "" else None)
             home = os.path.expanduser("~")
             path = f["path"]
@@ -709,7 +713,8 @@ class MainWindow(QMainWindow):
             return
         c = self.client()
         if c:
-            self.run(lambda: st.add_folder(c, i["folder_id"], label, path, ftype, [i["device_id"]], trash),
+            keep = d.keep_deleted()
+            self.run(lambda: st.add_folder(c, i["folder_id"], label, path, ftype, [i["device_id"]], trash, keep),
                      f"「{label}」を受け入れました。同期が始まります")
 
     def on_ignore(self, i):
@@ -920,8 +925,9 @@ class MainWindow(QMainWindow):
         self.watch_mtimes.pop(f["id"], None)
         c = self.client()
         if c:
+            keep = d.keep_deleted()
             self.run(lambda: st.update_folder(c, f["id"], ftype, ids, trash,
-                                              label if label != f["label"] else None),
+                                              label if label != f["label"] else None, keep),
                      f"「{label}」の設定を保存しました")
             QTimer.singleShot(1500, self.run_automation)
 
